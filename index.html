@@ -2,25 +2,55 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" href="data:," />
-    <title>G2 Timer - Remote control</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>G2 Timer</title>
+    <script>
+      try {
+        const theme = localStorage.getItem('g2-timer:theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
     <style>
       :root {
-        --bg: #f7f7f5;
-        --surface: rgba(255, 255, 255, 0.78);
-        --surface-solid: #ffffff;
-        --surface-strong: #111111;
-        --border: rgba(17, 17, 17, 0.09);
-        --border-strong: rgba(17, 17, 17, 0.14);
-        --text: #111111;
-        --text-soft: rgba(17, 17, 17, 0.6);
-        --text-faint: rgba(17, 17, 17, 0.38);
-        --accent: #111111;
-        --accent-soft: #ecebe7;
-        --success: #1f8f4c;
+        color-scheme: light;
+        --bg: #edf2eb;
+        --surface: #f9fbf7;
+        --surface-solid: #fff;
+        --border: #d7dfd4;
+        --border-strong: #a7b5a6;
+        --text: #15241d;
+        --text-soft: #44594c;
+        --text-faint: #526457;
+        --accent: #286245;
+        --accent-soft: #dcebdd;
+        --success: #246246;
         --danger: #b42318;
-        --shadow: 0 18px 50px rgba(17, 17, 17, 0.05);
+        --bar: rgba(237, 242, 235, .94);
+        --shadow: 0 12px 32px rgba(30, 60, 40, .05);
+      }
+
+      :root[data-theme="dark"] { color-scheme: dark; }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) { color-scheme: dark; }
+      }
+
+      :root {
+        --bg: light-dark(#edf2eb, #101a16);
+        --surface: light-dark(#f9fbf7, #18251e);
+        --surface-solid: light-dark(#fff, #203128);
+        --border: light-dark(#d7dfd4, #34473b);
+        --border-strong: light-dark(#a7b5a6, #536d5e);
+        --text: light-dark(#15241d, #f1f8f2);
+        --text-soft: light-dark(#44594c, #bfcec3);
+        --text-faint: light-dark(#526457, #a5bba9);
+        --accent: light-dark(#286245, #a4e7b5);
+        --accent-soft: light-dark(#dcebdd, #273c2e);
+        --success: light-dark(#246246, #a4e7b5);
+        --danger: light-dark(#b42318, #ffb4a9);
+        --bar: light-dark(rgba(237, 242, 235, .94), rgba(16, 26, 22, .94));
+        --shadow: 0 12px 32px rgba(0, 0, 0, .08);
       }
 
       * {
@@ -36,8 +66,7 @@
         margin: 0;
         min-height: 100vh;
         background:
-          radial-gradient(circle at top left, rgba(17, 17, 17, 0.03), transparent 30%),
-          linear-gradient(180deg, #fbfbfa 0%, var(--bg) 100%);
+          var(--bg);
         color: var(--text);
         font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
         -webkit-font-smoothing: antialiased;
@@ -71,7 +100,7 @@
         gap: 12px;
         padding: 0 0 0;
         height: 80px;
-        background: rgba(249, 249, 249, 0.72);
+        background: var(--bar);
         backdrop-filter: blur(20px);
       }
 
@@ -119,7 +148,7 @@
         padding: 0 12px;
         border: 1px solid var(--border);
         border-radius: 999px;
-        background: rgba(255, 255, 255, 0.72);
+        background: var(--surface);
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -207,8 +236,8 @@
         position: relative;
         aspect-ratio: 16 / 9;
         border-radius: 8px;
-        border: 1px solid rgba(17, 17, 17, 0.04);
-        background: #f3f3f4;
+        border: 1px solid var(--border);
+        background: var(--surface);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -218,14 +247,14 @@
       .hud-frame {
         width: 80%;
         height: 60%;
-        border: 1px solid rgba(17, 17, 17, 0.16);
+        border: 1px solid var(--border-strong);
         position: relative;
       }
 
       .hero-visual .ghost-border {
         position: absolute;
         inset: 16px;
-        border: 1px solid rgba(17, 17, 17, 0.06);
+        border: 1px solid var(--border);
         border-radius: 8px;
         pointer-events: none;
       }
@@ -351,7 +380,7 @@
         text-transform: uppercase;
         letter-spacing: 0.1em;
         font-size: 8px;
-        color: rgba(17, 17, 17, 0.16);
+        color: var(--border-strong);
       }
 
       .hero-meta {
@@ -367,7 +396,7 @@
         font-size: 10px;
         text-transform: uppercase;
         letter-spacing: 0.05em;
-        color: rgba(17, 17, 17, 0.36);
+        color: var(--text-faint);
       }
 
       .section-header {
@@ -421,7 +450,7 @@
         padding: 12px 10px;
         border-radius: 8px;
         border: 1px solid var(--border);
-        background: rgba(255, 255, 255, 0.82);
+        background: var(--surface-solid);
         color: var(--text-soft);
         font-size: 14px;
         font-weight: 400;
@@ -441,7 +470,7 @@
       .layout-btn.selected {
         color: var(--text);
         border-color: var(--accent);
-        background: #f0efeb;
+        background: var(--accent-soft);
       }
 
       .support-link {
@@ -453,7 +482,7 @@
         padding: 12px 10px;
         border-radius: 8px;
         border: 1px solid var(--border);
-        background: rgba(255, 255, 255, 0.82);
+        background: var(--surface-solid);
         color: var(--text);
         text-decoration: none;
         font-size: 14px;
@@ -502,18 +531,18 @@
         text-transform: uppercase;
         letter-spacing: 0.1em;
         font-size: 10px;
-        color: rgba(17, 17, 17, 0.45);
+        color: var(--text-soft);
       }
 
       .display-bento {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 1px;
-        background: rgba(17, 17, 17, 0.08);
+        background: var(--border);
       }
 
       .display-cell {
-        background: #f7f7f5;
+        background: var(--bg);
         padding: 28px 18px;
         display: flex;
         flex-direction: column;
@@ -544,12 +573,12 @@
         align-items: center;
         justify-content: center;
         gap: 8px;
-        color: rgba(17, 17, 17, 0.36);
+        color: var(--text-faint);
       }
 
       .size-btn-dot {
         border-radius: 999px;
-        background: rgba(17, 17, 17, 0.18);
+        background: var(--border-strong);
       }
 
       .size-btn[data-size="compact"] .size-btn-dot {
@@ -563,7 +592,7 @@
       }
 
       .size-btn.active .size-btn-dot {
-        background: #111111;
+        background: var(--text);
       }
 
       .size-btn span,
@@ -571,11 +600,11 @@
         font-size: 10px;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-        color: rgba(17, 17, 17, 0.36);
+        color: var(--text-faint);
       }
 
       .size-btn.active span {
-        color: #111111;
+        color: var(--text);
         font-weight: 600;
       }
 
@@ -596,7 +625,7 @@
       .position-btn {
         width: 28px;
         height: 18px;
-        border: 1px solid rgba(17, 17, 17, 0.18);
+        border: 1px solid var(--border-strong);
         background: transparent;
         padding: 0;
         border-radius: 2px;
@@ -604,8 +633,8 @@
 
       .position-btn.active {
         border-width: 2px;
-        border-color: #111111;
-        background: rgba(17, 17, 17, 0.04);
+        border-color: var(--text);
+        background: var(--border);
       }
 
       .main-action {
@@ -646,15 +675,15 @@
       }
 
       .main-action .action-btn.pause-mode {
-        background: rgba(255, 255, 255, 0.82);
+        background: var(--surface-solid);
         color: var(--text);
         border-color: var(--border-strong);
       }
 
       .secondary-reset {
-        background: rgba(255, 255, 255, 0.82);
+        background: var(--surface-solid);
         color: var(--text-soft);
-        border: 1px solid rgba(17, 17, 17, 0.08);
+        border: 1px solid var(--border);
       }
 
       .action-icon {
@@ -703,7 +732,7 @@
         height: 52px;
         border: 1px solid var(--border);
         border-radius: 8px;
-        background: rgba(255, 255, 255, 0.78);
+        background: var(--surface);
         padding: 0 14px;
         color: var(--text);
       }
@@ -724,7 +753,7 @@
         padding: 16px;
         border: 1px solid var(--border);
         border-radius: 8px;
-        background: rgba(255, 255, 255, 0.82);
+        background: var(--surface-solid);
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -740,7 +769,7 @@
 
       .layout-card.active {
         border-color: var(--accent);
-        background: #f0efeb;
+        background: var(--accent-soft);
       }
 
       .layout-card-meta {
@@ -781,7 +810,7 @@
         padding: 16px;
         border: 1px solid var(--border);
         border-radius: 8px;
-        background: rgba(255, 255, 255, 0.64);
+        background: var(--surface-solid);
       }
 
       .layout-detail.active {
@@ -836,7 +865,7 @@
         overflow: auto;
         border-radius: 8px;
         border: 1px solid var(--border);
-        background: #f1f0ec;
+        background: var(--accent-soft);
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 11px;
         line-height: 1.45;
@@ -856,9 +885,9 @@
         padding: 10px;
         border: 1px solid var(--border);
         border-radius: 24px;
-        background: rgba(255, 255, 255, 0.82);
+        background: var(--surface-solid);
         backdrop-filter: blur(18px);
-        box-shadow: 0 -14px 30px rgba(17, 17, 17, 0.06);
+        box-shadow: 0 -14px 30px var(--border);
       }
 
       .nav-tab {
@@ -915,7 +944,7 @@
         font-size: 11px;
         letter-spacing: 0.14em;
         text-transform: uppercase;
-        color: rgba(17, 17, 17, 0.46);
+        color: var(--text-soft);
       }
 
       .settings-stack {
@@ -951,7 +980,7 @@
         padding: 16px;
         border: 1px solid var(--border);
         border-radius: 8px;
-        background: rgba(255, 255, 255, 0.82);
+        background: var(--surface-solid);
       }
 
       .gesture-chip {
@@ -998,11 +1027,11 @@
         padding: 14px;
         border-radius: 8px;
         border: 1px solid var(--border);
-        background: rgba(17, 17, 17, 0.03);
+        background: var(--surface);
       }
 
       .nav-tab.active {
-        background: #f1f0ec;
+        background: var(--accent-soft);
         color: var(--text);
       }
 
@@ -1107,62 +1136,152 @@
           bottom: 18%;
         }
       }
+      .topbar { height: 68px; padding-top: env(safe-area-inset-top); }
+      .brand-icon { position: relative; border-radius: 50%; border: 2px solid var(--accent); }
+      .brand-icon::after { content: ""; width: 7px; height: 9px; border-left: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: translate(2px, -2px); }
+      .brand-copy strong { font-size: 17px; font-weight: 720; letter-spacing: -.025em; text-transform: none; }
+      .status-pill { min-height: 28px; gap: 6px; }
+      .status-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+      .section { border-radius: 18px; }
+      .section-header { align-items: center; }
+      .section-header h2 { font-size: 17px; font-weight: 680; letter-spacing: -.02em; }
+      .timer-card {
+        --timer-accent: #bbf49d;
+        --remaining: 100%;
+        display: grid;
+        gap: 22px;
+        padding: 22px;
+        border: 1px solid #40664e;
+        border-radius: 24px;
+        background: radial-gradient(ellipse at 86% 0%, #2a503a, transparent 70%), #13291f;
+        color: #f3fbef;
+      }
+      .timer-card[data-state="paused"] { --timer-accent: #ffda92; }
+      .timer-card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .timer-card h1 { margin: 0; font-size: 15px; font-weight: 650; color: #e2efe2; }
+      .timer-state { color: var(--timer-accent); font-size: 12px; font-weight: 680; }
+      .timer-readout {
+        color: var(--timer-accent);
+        text-align: center;
+        font-size: clamp(42px, 13vw, 78px);
+        line-height: 1;
+        font-weight: 650;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -.055em;
+        margin: 8px 0;
+      }
+      .timer-track { height: 4px; background: #355446; border-radius: 10px; overflow: hidden; }
+      .timer-track::after { content: ""; display: block; width: var(--remaining); height: 100%; background: var(--timer-accent); }
+      .timer-card .main-action {
+        position: static;
+        transform: none;
+        width: 100%;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, .7fr);
+        gap: 10px;
+      }
+      .timer-card .main-action button {
+        width: 100%; height: auto; min-height: 48px; border-radius: 12px;
+        gap: 7px; font-size: 14px; font-weight: 680; text-transform: none;
+      }
+      .timer-card .action-label { display: inline; }
+      .timer-card .action-btn, .timer-card .action-btn.pause-mode { background: var(--timer-accent); color: #13291f; border: 1px solid transparent; }
+      .timer-card .secondary-reset { background: #244536; border-color: #527362; color: #eff8ef; }
+      .duration-form { margin-top: 16px; display: grid; gap: 6px; }
+      .duration-form label { color: var(--text-soft); font-size: 12px; font-weight: 620; }
+      .presets-section .button-grid {
+        margin-top: 10px;
+        display: grid;
+        gap: 6px;
+        grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
+      }
+      .presets-section .preset-btn { width: 100%; min-width: 0; min-height: 44px; padding: 0 2px; }
+      .presets-section .meta-row { font-weight: 400; }
+      .edit-link { color: var(--accent); min-height: 36px; text-transform: none; font-size: 13px; letter-spacing: 0; }
+      .glasses-preview .hero-visual { margin-top: 12px; background: #172820; border-radius: 12px; color: #c3f4a8; }
+      .glasses-preview .preview-caption { color: #acd0a6; }
+      .hud-frame { border: 1px solid #456752; border-radius: 8px; }
+      .theme-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+      .theme-options button { min-height: 44px; border: 1px solid var(--border); border-radius: 10px; color: var(--text); background: var(--surface-solid); }
+      .theme-options button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
+      .bottom-nav { bottom: max(10px, env(safe-area-inset-bottom)); gap: 4px; padding: 6px; border-radius: 18px; }
+      .nav-tab { text-transform: none; min-height: 46px; font-size: 11px; letter-spacing: 0; border-radius: 12px; }
+      .nav-tab.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+      .app-shell { padding-bottom: 70px; }
+      .page { padding-bottom: 12px; }
+      button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+      .timer-card button:focus-visible { outline-color: var(--timer-accent); }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
     </style>
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
         <div class="brand-mark">
-          <div class="brand-icon">G2</div>
+          <span class="brand-icon" aria-hidden="true"></span>
           <div class="brand-copy">
-            <strong>Minimal timer</strong>
+            <strong>G2 Timer</strong>
           </div>
         </div>
-        <div id="remote-status" class="status-pill">Connecting...</div>
+        <div id="remote-status" class="status-pill" role="status">Loading timer…</div>
       </header>
 
       <main>
         <section class="page active" data-page="home">
-          <div class="section hero">
-            <header class="dashboard-header">
-              <h1>Timer</h1>
+          <section class="timer-card" id="timer-card" data-state="idle" aria-labelledby="timer-heading">
+            <div class="timer-card-header">
+              <h1 id="timer-heading">Countdown</h1>
+              <span id="phone-state-label" class="timer-state" role="status">Ready</span>
+            </div>
+            <strong id="phone-timer-time" class="timer-readout" role="timer" aria-label="Time remaining">05:00</strong>
+            <div class="timer-track" aria-hidden="true"></div>
+            <div class="main-action">
+        <button type="button" id="btn-start-pause" class="action-btn" disabled>
+          <span id="btn-start-icon" class="action-icon" aria-hidden="true">
+            <svg id="btn-start-icon-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+              <path d="M9 7.5 17 12l-8 4.5z" fill="currentColor" stroke="none"></path>
+            </svg>
+          </span>
+          <span id="btn-start-label" class="action-label">Start</span>
+        </button>
+        <button type="button" id="btn-reset" class="secondary-reset" disabled>
+          <span class="action-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+              <path d="M4 10a8 8 0 1 1 2.4 7.7M4 5v5h5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </span>
+          <span class="action-label">Reset</span>
+        </button>
+      </div>
+          </section>
+
+          <section class="section presets-section" aria-labelledby="presets-heading">
+            <header class="section-header">
+              <h2 id="presets-heading">Presets <span class="meta-row">(min)</span></h2>
+              <button type="button" id="dashboard-edit-custom" class="edit-link">Edit presets</button>
+            </header>
+            <div id="remote-preset-buttons" class="button-grid"></div>
+            <div class="duration-form">
+              <label for="exact-minute-input">Custom duration</label>
+              <div class="field-row">
+                <input id="exact-minute-input" type="number" min="1" max="999" step="1" inputmode="numeric" placeholder="Minutes" />
+                <button type="button" id="apply-minute-btn" class="inline-btn">Apply</button>
+              </div>
+            </div>
+          </section>
+
+          <div class="section glasses-preview">
+            <header class="section-header">
+              <h2>Glasses preview</h2>
+              <span class="meta-row" id="phone-panel-label">Center right</span>
             </header>
             <div class="hero-visual">
-              <div class="ghost-border"></div>
-              <div class="hud-frame">
+              <div class="hud-frame" aria-hidden="true">
                 <div id="phone-preview-timer" class="preview-timer size-large">
                   <strong id="phone-preview-time" class="preview-time">05:00</strong>
-                  <span id="phone-preview-caption" class="preview-caption">G2 Projection Alpha</span>
+                  <span id="phone-preview-caption" class="preview-caption">Ready</span>
                 </div>
               </div>
-              <div class="hero-meta">
-                <span class="meta-row">Fov: 42°</span>
-                <span class="meta-row" id="phone-panel-label">Pos: Top_R</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="quick-presets">
-            <div id="remote-preset-buttons" class="button-grid">
-              <button type="button" class="preset-btn" data-preset="1">1</button>
-              <button type="button" class="preset-btn" data-preset="3">3</button>
-              <button type="button" class="preset-btn" data-preset="5">5</button>
-              <button type="button" class="preset-btn" data-preset="10">10</button>
-              <button type="button" class="preset-btn" data-preset="15">15</button>
-              <button type="button" class="preset-btn" data-preset="30">30</button>
-              <button type="button" class="preset-btn" data-preset="60" style="display:none;">60</button>
-            </div>
-            <div class="minutes-label">Minutes</div>
-          </div>
-
-          <div class="dashboard-utility">
-            <button type="button" id="dashboard-edit-custom" class="edit-link">Edit</button>
-          </div>
-
-          <div class="section">
-            <div class="field-row">
-              <input id="exact-minute-input" type="number" min="1" max="999" inputmode="numeric" placeholder="Exact minutes" />
-              <button type="button" id="apply-minute-btn" class="inline-btn">Apply</button>
             </div>
           </div>
 
@@ -1203,6 +1322,18 @@
 
         <section class="page" data-page="settings">
           <div class="settings-stack">
+            <section class="section" aria-labelledby="appearance-heading">
+              <header class="section-header"><h2 id="appearance-heading">Appearance</h2></header>
+              <div class="theme-options" role="group" aria-label="Phone color theme">
+                <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
+                <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+                <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+              </div>
+            </section>
+            <section class="section" aria-labelledby="widget-heading">
+              <header class="section-header"><h2 id="widget-heading">Dashboard widget</h2></header>
+              <p class="section-copy">Add G2 Timer under Widgets in the Even Realities app. The Dashboard shows your latest timer status. Open G2 Timer on your glasses to control it.</p>
+            </section>
             <div class="section">
               <div class="section-header">
                 <div>
@@ -1446,24 +1577,7 @@
         </section>
       </main>
 
-      <div class="main-action">
-        <button type="button" id="btn-start-pause" class="action-btn" disabled>
-          <span id="btn-start-icon" class="action-icon" aria-hidden="true">
-            <svg id="btn-start-icon-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
-              <path d="M9 7.5 17 12l-8 4.5z" fill="currentColor" stroke="none"></path>
-            </svg>
-          </span>
-          <span id="btn-start-label" class="action-label">Play</span>
-        </button>
-        <button type="button" id="btn-reset" class="secondary-reset" disabled>
-          <span class="action-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
-              <rect x="8" y="8" width="8" height="8" rx="1.5" fill="currentColor" stroke="none"></rect>
-            </svg>
-          </span>
-          <span class="action-label">Stop</span>
-        </button>
-      </div>
+
     </div>
 
     <nav class="bottom-nav" aria-label="Sections">
@@ -1474,7 +1588,7 @@
             <path d="M5.5 9.5V20h13V9.5"></path>
           </svg>
         </span>
-        <span>Home</span>
+        <span>Timer</span>
       </button>
       <button type="button" class="nav-tab" data-page-target="settings">
         <span class="nav-icon">

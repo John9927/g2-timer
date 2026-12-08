@@ -1,3 +1,4 @@
+import { withBridgeDeadline } from './bridgeDeadline';
 import { DEFAULT_PRESET_MINUTES, MAX_PRESET_MINUTES, MIN_PRESET_MINUTES, TimerState } from './constants';
 
 export const TIMER_RUNTIME_STORAGE_KEY = 'g2-timer:runtime:v1';
@@ -85,23 +86,7 @@ function normalizeTimerRuntimeSnapshot(input: unknown): TimerRuntimeSnapshot | n
   };
 }
 
-export async function loadTimerRuntimeSnapshot(bridge: TimerStorageBridge | null): Promise<TimerRuntimeSnapshot | null> {
-  let raw = '';
-
-  if (bridge?.getLocalStorage) {
-    try {
-      raw = await bridge.getLocalStorage(TIMER_RUNTIME_STORAGE_KEY);
-    } catch {}
-  }
-
-  if (!raw) {
-    raw = readWindowStorage();
-  }
-
-  if (!raw) {
-    return null;
-  }
-
+function parseSnapshot(raw: string): TimerRuntimeSnapshot | null {
   try {
     return normalizeTimerRuntimeSnapshot(JSON.parse(raw));
   } catch {
@@ -109,17 +94,47 @@ export async function loadTimerRuntimeSnapshot(bridge: TimerStorageBridge | null
   }
 }
 
+export async function loadTimerRuntimeSnapshot(bridge: TimerStorageBridge | null): Promise<TimerRuntimeSnapshot | null> {
+  let host: TimerRuntimeSnapshot | null = null;
+  if (bridge?.getLocalStorage) {
+    try {
+      host = parseSnapshot(await withBridgeDeadline(bridge.getLocalStorage(TIMER_RUNTIME_STORAGE_KEY)));
+    } catch {}
+  }
+
+  const local = parseSnapshot(readWindowStorage());
+  if (!host || (local && local.savedAt > host.savedAt)) {
+    return local;
+  }
+  return host;
+}
+
+let pendingHostWrite: { write: (key: string, value: string) => Promise<boolean>; value: string } | null = null;
+let writingHost = false;
+
 export async function saveTimerRuntimeSnapshot(
   snapshot: TimerRuntimeSnapshot,
   bridge: TimerStorageBridge | null,
 ): Promise<void> {
   const serialized = JSON.stringify(snapshot);
-
-  if (bridge?.setLocalStorage) {
-    try {
-      await bridge.setLocalStorage(TIMER_RUNTIME_STORAGE_KEY, serialized);
-    } catch {}
-  }
-
   writeWindowStorage(serialized);
+  if (!bridge?.setLocalStorage) return;
+
+  pendingHostWrite = { write: bridge.setLocalStorage.bind(bridge), value: serialized };
+  if (writingHost) return;
+  writingHost = true;
+  try {
+    while (pendingHostWrite) {
+      const write = pendingHostWrite;
+      pendingHostWrite = null;
+      try {
+        const saved = await withBridgeDeadline(write.write(TIMER_RUNTIME_STORAGE_KEY, write.value));
+        if (!saved) console.warn('[Timer] Even Hub storage rejected the timer snapshot');
+      } catch (error) {
+        console.warn('[Timer] Even Hub storage unavailable', error);
+      }
+    }
+  } finally {
+    writingHost = false;
+  }
 }

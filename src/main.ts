@@ -1,10 +1,10 @@
-import { EventSourceType, OsEventTypeList, waitForEvenAppBridge } from '@evenrealities/even_hub_sdk';
+import { EventSourceType, OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk';
 import { TimerStateManager } from './timerState';
 import {
-  createPageContainers,
   renderUI,
   formatTime,
-  resetPreviousTexts,
+  invalidateGlassesLayout,
+  TIMER_MENU,
   setUiDebugLogger,
   type GlassesNavigationState,
   type GlassesPanel,
@@ -20,6 +20,7 @@ import {
   loadTimerLayoutSettings,
   saveTimerLayoutSettings,
   type TimerLayoutSettings,
+  type TimerLayoutField,
 } from './layoutSettings';
 import {
   DEFAULT_TIMER_PRESET_SETTINGS,
@@ -30,19 +31,19 @@ import {
 } from './presetSettings';
 import { loadTimerRuntimeSnapshot, saveTimerRuntimeSnapshot } from './timerStorage';
 import { getPreviewAnchor } from './timerLayoutGeometry';
+import { setupTheme } from './theme';
+import { withBridgeDeadline } from './bridgeDeadline';
 
-const REMOTE_START_DELAY_MS = 3000;
-const REMOTE_START_COUNTDOWN_INTERVAL_MS = 1000;
-
-let bridge: any = null;
+let bridge: EvenAppBridge | null = null;
 let timerState: TimerStateManager | null = null;
-let isInitialized = false;
+let glassesReady = false;
+let glassesRenderRunning = false;
+let queuedRender: RenderReason | null = null;
+let lastPersistedTimer = '';
+let retryRenderAfter = 0;
 let isInForeground = true;
 let isPageVisible = typeof document === 'undefined' ? true : !document.hidden;
 
-let remoteStartTimeoutId: ReturnType<typeof setTimeout> | null = null;
-let remoteStartCountdownIntervalId: ReturnType<typeof setInterval> | null = null;
-let remoteStartScheduledAt: number | null = null;
 let committedLayoutSettings: TimerLayoutSettings = DEFAULT_TIMER_LAYOUT_SETTINGS;
 let committedPresetSettings: TimerPresetSettings = DEFAULT_TIMER_PRESET_SETTINGS;
 let glassesPanel: GlassesPanel = 'home';
@@ -68,7 +69,6 @@ const DISPLAY_LEAD_DEFAULT_MS = 420;
 const telemetrySamples: number[] = [];
 const telemetryTickSamples: number[] = [];
 const telemetryLogLines: string[] = [];
-let telemetryInFlightRenders = 0;
 let telemetryMaxQueueDepth = 0;
 let estimatedFixedTickDelayMs = DISPLAY_LEAD_DEFAULT_MS;
 let displayTickIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -290,11 +290,7 @@ function activePresetMinutes(): number[] {
 }
 
 function isTimerRunning(): boolean {
-  return Boolean(timerState) && timerState.getState() === TimerState.RUNNING;
-}
-
-function isIdleOnGlasses(): boolean {
-  return Boolean(timerState) && timerState.getState() === TimerState.IDLE;
+  return timerState?.getState() === TimerState.RUNNING;
 }
 
 function effectivePanel(): GlassesPanel {
@@ -333,7 +329,7 @@ function showRunningActionPrompt(): void {
   layoutEditorVisible = false;
   pushDetailedLog('[NAV]', 'running action prompt shown');
   updateRemoteView();
-  sendToGlassesImmediate('manual');
+  sendToGlasses('manual');
 }
 
 function showResetConfirmationPrompt(): void {
@@ -342,7 +338,7 @@ function showResetConfirmationPrompt(): void {
   layoutEditorVisible = false;
   pushDetailedLog('[NAV]', 'reset confirmation shown');
   updateRemoteView();
-  sendToGlassesImmediate('manual');
+  sendToGlasses('manual');
 }
 
 function hideResetConfirmationPrompt(): void {
@@ -350,7 +346,7 @@ function hideResetConfirmationPrompt(): void {
   timerActionSelection = 'primary';
   pushDetailedLog('[NAV]', 'reset confirmation hidden');
   updateRemoteView();
-  sendToGlassesImmediate('manual');
+  sendToGlasses('manual');
 }
 
 function showIdleTimerActionPrompt(): void {
@@ -361,7 +357,7 @@ function showIdleTimerActionPrompt(): void {
   layoutEditorVisible = false;
   pushDetailedLog('[NAV]', 'idle timer action prompt shown');
   updateRemoteView();
-  sendToGlassesImmediate('manual');
+  sendToGlasses('manual');
 }
 
 function hideIdleTimerActionPrompt(): void {
@@ -369,7 +365,7 @@ function hideIdleTimerActionPrompt(): void {
   idleTimerActionSelection = 'start';
   pushDetailedLog('[NAV]', 'idle timer action prompt hidden');
   updateRemoteView();
-  sendToGlassesImmediate('manual');
+  sendToGlasses('manual');
 }
 
 function showLayoutEditor(): void {
@@ -381,7 +377,7 @@ function showLayoutEditor(): void {
   layoutEditorField = 'format';
   pushDetailedLog('[NAV]', 'layout editor shown');
   updateRemoteView();
-  sendToGlassesImmediate('manual');
+  sendToGlasses('manual');
 }
 
 function hideLayoutEditor(): void {
@@ -389,7 +385,7 @@ function hideLayoutEditor(): void {
   layoutEditorField = 'format';
   pushDetailedLog('[NAV]', 'layout editor hidden');
   updateRemoteView();
-  sendToGlassesImmediate('manual');
+  sendToGlasses('manual');
 }
 
 function nextGlassesLayoutField(field: GlassesLayoutField, dir: 1 | -1): GlassesLayoutField {
@@ -414,7 +410,7 @@ function openHomePanel(allowWhileRunning = false): void {
   glassesPanel = 'home';
   pushDetailedLog('[NAV]', 'panel=home');
   updateRemoteView();
-  sendToGlassesImmediate('manual');
+  sendToGlasses('manual');
 }
 
 function openTimerPanel(allowWhileRunning = false): void {
@@ -427,7 +423,7 @@ function openTimerPanel(allowWhileRunning = false): void {
   glassesPanel = 'timer';
   pushDetailedLog('[NAV]', 'panel=timer');
   updateRemoteView();
-  sendToGlassesImmediate('manual');
+  sendToGlasses('manual');
 }
 
 function resolveInteractionSource(event: any, hasStructuredEvent: boolean): InteractionSource {
@@ -450,17 +446,6 @@ function resolveInteractionSource(event: any, hasStructuredEvent: boolean): Inte
   return 'unknown';
 }
 
-function cycleRunningPanels(): void {
-  if (!timerState || timerState.getState() !== TimerState.RUNNING) return;
-
-  if (glassesPanel === 'timer') {
-    openHomePanel(true);
-    return;
-  }
-
-  openTimerPanel(true);
-}
-
 function persistCurrentLayoutSettings(): void {
   timerState?.setDoneBlinkCount(committedLayoutSettings.doneBlinkCount);
   if (!canEditLayoutOnGlasses()) {
@@ -480,9 +465,14 @@ function persistCurrentPresetSettings(): void {
   });
 }
 
-function persistCurrentTimerState(): void {
+function persistCurrentTimerState(force = false): void {
   if (!timerState) return;
-  void saveTimerRuntimeSnapshot(timerState.getSnapshot(), bridge).catch((error) => {
+  const snapshot = timerState.getSnapshot();
+  const fingerprint = JSON.stringify([snapshot.state, snapshot.selectedPreset, snapshot.endTimestamp,
+    snapshot.state === TimerState.PAUSED ? snapshot.remainingSeconds : null]);
+  if (!force && fingerprint === lastPersistedTimer) return;
+  lastPersistedTimer = fingerprint;
+  void saveTimerRuntimeSnapshot(snapshot, bridge).catch((error) => {
     pushDetailedLog('[STATE]', `persist error ${String(error)}`);
   });
 }
@@ -529,7 +519,7 @@ function startDisplayTicker(): void {
 }
 
 function syncDisplayTickerWithState(state: TimerState): void {
-  if (state === TimerState.RUNNING) {
+  if (bridge && isInForeground && state === TimerState.RUNNING) {
     startDisplayTicker();
     return;
   }
@@ -577,14 +567,6 @@ function recordRenderTelemetry(
 }
 
 // â”€â”€ Phone UI â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-function clearRemoteStartPending() {
-  const hadTimeout = remoteStartTimeoutId !== null;
-  const hadInterval = remoteStartCountdownIntervalId !== null;
-  if (remoteStartTimeoutId !== null) { clearTimeout(remoteStartTimeoutId); remoteStartTimeoutId = null; }
-  if (remoteStartCountdownIntervalId !== null) { clearInterval(remoteStartCountdownIntervalId); remoteStartCountdownIntervalId = null; }
-  remoteStartScheduledAt = null;
-  pushDetailedLog('[REMOTE]', `clearRemoteStartPending timeout=${hadTimeout} interval=${hadInterval}`);
-}
 
 function formatTimerLayoutLabel(): string {
   return [
@@ -685,13 +667,8 @@ function getRemoteGestureHelp(): string {
 function getPhoneStateLabel(state: TimerState): string {
   if (state === TimerState.RUNNING) return 'Running';
   if (state === TimerState.PAUSED) return 'Paused';
-  if (state === TimerState.DONE) return 'Done';
-  return 'Idle';
-}
-
-function getPhonePanelLabel(): string {
-  if (glassesPanel === 'timer') return 'Timer setup';
-  return 'Home / timer';
+  if (state === TimerState.DONE) return 'Finished';
+  return 'Ready';
 }
 
 function getPhonePositionLabel(settings: TimerLayoutSettings): string {
@@ -741,7 +718,10 @@ function setActivePhonePage(
     page.classList.toggle('active', page.dataset.page === nextPage);
   });
   document.querySelectorAll<HTMLElement>('.nav-tab').forEach((tab) => {
-    tab.classList.toggle('active', tab.dataset.pageTarget === nextPage);
+    const active = tab.dataset.pageTarget === nextPage;
+    tab.classList.toggle('active', active);
+    if (active) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
   });
   if (scrollToTop) {
     scrollPhoneViewportToTop(scrollBehavior);
@@ -810,7 +790,7 @@ function updateRemoteView() {
   const applyMinuteBtn = document.getElementById('apply-minute-btn') as HTMLButtonElement | null;
   const saveCustomPresetsBtn = document.getElementById('save-custom-presets') as HTMLButtonElement | null;
   const remoteGestureHelp = document.getElementById('remote-gesture-help');
-  const heroSubtitle = document.getElementById('hero-subtitle');
+  const timerTime = document.getElementById('phone-timer-time');
   const previewTimerEl = document.getElementById('phone-preview-timer');
   const previewTime = document.getElementById('phone-preview-time');
   const previewCaption = document.getElementById('phone-preview-caption');
@@ -823,12 +803,11 @@ function updateRemoteView() {
   const layoutCardBlinkValue = document.getElementById('layout-card-blink-value');
   const layoutCardGlassesLabelValue = document.getElementById('layout-card-glasses-label-value');
 
-  const connected = !!(bridge && timerState);
+  const controlsReady = Boolean(timerState);
   if (status) {
-    status.textContent = connected
-      ? (isInitialized ? 'Connected - display ready' : 'Connected - initializing...')
-      : 'Connecting...';
-    status.className = connected ? 'status-pill connected' : 'status-pill';
+    const label = glassesReady ? 'Glasses ready' : controlsReady ? 'Phone timer ready' : 'Loading timer…';
+    if (status.textContent !== label) status.textContent = label;
+    status.classList.toggle('connected', glassesReady);
   }
   if (displaySummary) {
     displaySummary.textContent = getDisplaySummary();
@@ -841,10 +820,10 @@ function updateRemoteView() {
     customPresetsInput.value = activePresetMinutes().join(', ');
   }
   if (customPresetsInput) {
-    customPresetsInput.disabled = !connected;
+    customPresetsInput.disabled = !controlsReady;
   }
   if (saveCustomPresetsBtn) {
-    saveCustomPresetsBtn.disabled = !connected;
+    saveCustomPresetsBtn.disabled = !controlsReady;
   }
 
   if (layoutCardFormatValue) {
@@ -864,7 +843,7 @@ function updateRemoteView() {
     const detail = ((card as HTMLElement).dataset.layoutDetail || '') as typeof activeLayoutDetail;
     const isActive = detail !== null && detail === activeLayoutDetail;
     card.classList.toggle('active', isActive);
-    (card as HTMLButtonElement).disabled = !connected;
+    (card as HTMLButtonElement).disabled = !controlsReady;
     const chevron = card.querySelector<HTMLElement>('.layout-card-chevron');
     if (chevron) {
       chevron.textContent = isActive ? '−' : '+';
@@ -876,40 +855,33 @@ function updateRemoteView() {
     panel.classList.toggle('active', detail !== null && detail === activeLayoutDetail);
   });
 
-  const pending = remoteStartScheduledAt !== null;
-
   if (timerState) {
     const preset = timerState.getSelectedPreset();
     const state = timerState.getState();
     const remaining = timerState.getRemainingSeconds();
     const previewTimeValue = formatTime(remaining);
-    const canEditPreset = connected && !pending && state === TimerState.IDLE;
+    const canEditPreset = controlsReady && state === TimerState.IDLE;
     const currentPanel = effectivePanel();
-    if (heroSubtitle) {
-      heroSubtitle.textContent = getPhonePositionLabel(committedLayoutSettings);
+    if (timerTime) timerTime.textContent = previewTimeValue;
+    if (phoneStateLabel) {
+      const label = getPhoneStateLabel(state);
+      if (phoneStateLabel.textContent !== label) phoneStateLabel.textContent = label;
     }
+    const timerCard = document.getElementById('timer-card');
+    timerCard?.setAttribute('data-state', state.toLowerCase());
+    timerCard?.style.setProperty('--remaining', `${(remaining / (preset * 60)) * 100}%`);
     if (previewTime) {
       previewTime.textContent = previewTimeValue;
     }
     if (previewTimerEl) {
       applyPreviewTimerLayout(previewTimerEl, committedLayoutSettings, previewTimeValue);
     }
-    if (previewCaption) {
-      previewCaption.textContent = pending
-        ? 'Remote start delay'
-        : state === TimerState.RUNNING
-          ? 'Projection active'
-          : state === TimerState.PAUSED
-            ? 'Projection paused'
-            : state === TimerState.DONE
-              ? 'Sequence complete'
-              : `${preset} minute preset`;
-    }
+    if (previewCaption) previewCaption.textContent = getPhoneStateLabel(state);
     if (phoneLayoutMeta) {
-      phoneLayoutMeta.textContent = `Size: ${formatTimerLayoutValue('format', committedLayoutSettings)}`;
+      phoneLayoutMeta.textContent = formatTimerLayoutValue('format', committedLayoutSettings);
     }
     if (phonePanelLabel) {
-      phonePanelLabel.textContent = `Pos: ${getPhonePositionLabel(committedLayoutSettings)}`;
+      phonePanelLabel.textContent = getPhonePositionLabel(committedLayoutSettings);
     }
     if (phoneGestureTitle) {
       phoneGestureTitle.textContent = getGestureTitle();
@@ -917,6 +889,7 @@ function updateRemoteView() {
     presetBtns.forEach(b => {
       const p = parseInt((b as HTMLElement).dataset.preset || '', 10);
       b.classList.toggle('selected', p === preset);
+      b.setAttribute('aria-pressed', String(p === preset));
       (b as HTMLButtonElement).disabled = !canEditPreset;
     });
     if (exactMinuteInput && document.activeElement !== exactMinuteInput) {
@@ -933,7 +906,7 @@ function updateRemoteView() {
       const isCurrent = target === currentPanel;
       const isLocked = state === TimerState.RUNNING && target !== 'timer';
       button.classList.toggle('selected', isCurrent);
-      (button as HTMLButtonElement).disabled = !connected || isLocked;
+      (button as HTMLButtonElement).disabled = !controlsReady || isLocked;
     });
     layoutBtns.forEach((button) => {
       const field = (button as HTMLElement).dataset.field || '';
@@ -945,13 +918,13 @@ function updateRemoteView() {
       if (field === 'doneBlinkCount') isSelected = String(committedLayoutSettings.doneBlinkCount) === value;
       if (field === 'showLayoutSummaryOnGlasses') isSelected = String(committedLayoutSettings.showLayoutSummaryOnGlasses) === value;
       button.classList.toggle('selected', isSelected);
-      (button as HTMLButtonElement).disabled = !connected;
+      (button as HTMLButtonElement).disabled = !controlsReady;
     });
     dashboardSizeBtns.forEach((button) => {
       const size = (button as HTMLElement).dataset.size || '';
       const isSelected = committedLayoutSettings.format === size;
       button.classList.toggle('active', isSelected);
-      (button as HTMLButtonElement).disabled = !connected;
+      (button as HTMLButtonElement).disabled = !controlsReady;
     });
     dashboardPositionBtns.forEach((button) => {
       const vertical = (button as HTMLElement).dataset.vertical || '';
@@ -960,25 +933,13 @@ function updateRemoteView() {
         committedLayoutSettings.vertical === vertical &&
         committedLayoutSettings.horizontal === horizontal;
       button.classList.toggle('active', isSelected);
-      (button as HTMLButtonElement).disabled = !connected;
+      (button as HTMLButtonElement).disabled = !controlsReady;
     });
     if (btnStart) {
-      btnStart.disabled = !connected;
+      btnStart.disabled = !controlsReady;
       const running = state === TimerState.RUNNING;
-      if (pending) {
-        if (btnStartIcon) {
-          btnStartIcon.innerHTML = `
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <circle cx="6" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
-              <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
-              <circle cx="18" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
-            </svg>`;
-        }
-        if (btnStartLabel) btnStartLabel.textContent = 'Wait';
-        btnStart.classList.remove('pause-mode');
-      } else {
-        if (btnStartIcon) {
-          btnStartIcon.innerHTML = running
+      if (btnStartIcon) {
+        btnStartIcon.innerHTML = running
             ? `
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="7" y="6" width="3.5" height="12" rx="1" fill="currentColor" stroke="none"></rect>
@@ -988,12 +949,11 @@ function updateRemoteView() {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
                 <path d="M9 7.5 17 12l-8 4.5z" fill="currentColor" stroke="none"></path>
               </svg>`;
-        }
-        if (btnStartLabel) btnStartLabel.textContent = running ? 'Pause' : 'Play';
-        btnStart.classList.toggle('pause-mode', running);
       }
+      if (btnStartLabel) btnStartLabel.textContent = running ? 'Pause' : state === TimerState.PAUSED ? 'Resume' : 'Start';
+      btnStart.classList.toggle('pause-mode', running);
     }
-    if (btnReset) btnReset.disabled = !connected;
+    if (btnReset) btnReset.disabled = !controlsReady;
   } else {
     presetBtns.forEach(b => { b.classList.remove('selected'); (b as HTMLButtonElement).disabled = true; });
     screenBtns.forEach((button) => { button.classList.remove('selected'); (button as HTMLButtonElement).disabled = true; });
@@ -1003,8 +963,8 @@ function updateRemoteView() {
     if (previewTime) previewTime.textContent = '05:00';
     if (previewTimerEl) applyPreviewTimerLayout(previewTimerEl, committedLayoutSettings, '05:00');
     if (previewCaption) previewCaption.textContent = 'Preset ready';
-    if (phoneLayoutMeta) phoneLayoutMeta.textContent = `Size: ${formatTimerLayoutValue('format', committedLayoutSettings)}`;
-    if (phonePanelLabel) phonePanelLabel.textContent = `Pos: ${getPhonePositionLabel(committedLayoutSettings)}`;
+    if (phoneLayoutMeta) phoneLayoutMeta.textContent = formatTimerLayoutValue('format', committedLayoutSettings);
+    if (phonePanelLabel) phonePanelLabel.textContent = getPhonePositionLabel(committedLayoutSettings);
     if (phoneGestureTitle) phoneGestureTitle.textContent = 'Ready when connected';
     if (exactMinuteInput && document.activeElement !== exactMinuteInput) exactMinuteInput.value = '';
     if (exactMinuteInput) exactMinuteInput.disabled = true;
@@ -1016,94 +976,57 @@ function updateRemoteView() {
           <path d="M9 7.5 17 12l-8 4.5z" fill="currentColor" stroke="none"></path>
         </svg>`;
     }
-    if (btnStartLabel) btnStartLabel.textContent = 'Play';
+    if (btnStartLabel) btnStartLabel.textContent = 'Start';
     if (btnReset) btnReset.disabled = true;
   }
 }
 
-// â”€â”€ Fire-and-forget glasses render (never awaited, never blocks) â”€â”€
-// Send every tick so display updates every 1s; overlapping pushes allowed.
-function sendToGlasses(reason: RenderReason = 'tick') {
-  if (!bridge || !timerState) {
-    pushDetailedLog(
-      '[RENDER]',
-      `skip reason=${reason} foreground=${isInForeground} pageVisible=${isPageVisible} bridge=${Boolean(bridge)} stateMgr=${Boolean(timerState)}`,
-    );
-    return;
-  }
-  const state = timerState.getState();
-  const selectedPreset = timerState.getSelectedPreset();
-  const remainingSeconds = getRenderRemainingSeconds(reason);
-  const blinkVisibility = timerState.getBlinkVisibility();
-  const startedAt = performance.now();
-  telemetryInFlightRenders++;
-  const queueDepth = telemetryInFlightRenders;
-  pushDetailedLog('[RENDER]', `start reason=${reason} q=${queueDepth} state=${state} t=${formatTime(remainingSeconds)}`);
-
-  renderUI(
-    bridge,
-    state,
-    selectedPreset,
-    remainingSeconds,
-    blinkVisibility,
-    {
-      layoutSettings: activeLayoutSettings(),
-      navigation: currentNavigationState(),
-      presetMinutes: activePresetMinutes(),
-    },
-  ).then(() => {
-    const elapsedMs = performance.now() - startedAt;
-    recordRenderTelemetry(reason, elapsedMs, queueDepth, state, remainingSeconds);
-  }).catch(err => {
-    pushDetailedLog('[RENDER]', `ERR ${reason.toUpperCase()} ${String(err)}`);
-    console.error('[Timer] renderUI:', err);
-  }).finally(() => {
-    telemetryInFlightRenders = Math.max(0, telemetryInFlightRenders - 1);
-    pushDetailedLog('[RENDER]', `end reason=${reason} inFlight=${telemetryInFlightRenders}`);
-  });
+// Keep one bridge render in progress and coalesce updates into the latest state.
+function sendToGlasses(reason: RenderReason = 'tick'): void {
+  if (!bridge || !timerState || !isInForeground) return;
+  if (reason === 'tick' && (queuedRender || Date.now() < retryRenderAfter)) return;
+  if (queuedRender !== 'foreground') queuedRender = reason;
+  if (!glassesRenderRunning) void flushGlassesRender();
 }
 
-function sendToGlassesImmediate(reason: RenderReason = 'manual') {
-  if (!bridge || !timerState) {
-    pushDetailedLog(
-      '[RENDER]',
-      `skip-immediate reason=${reason} pageVisible=${isPageVisible} bridge=${Boolean(bridge)} stateMgr=${Boolean(timerState)}`,
-    );
-    return;
+async function flushGlassesRender(): Promise<void> {
+  if (!bridge || !timerState) return;
+  glassesRenderRunning = true;
+  try {
+    while (queuedRender && isInForeground) {
+      const reason = queuedRender;
+      queuedRender = null;
+      const state = timerState.getState();
+      const seconds = getRenderRemainingSeconds(reason);
+      const startedAt = performance.now();
+      try {
+        if (reason === 'foreground') invalidateGlassesLayout();
+        await renderUI(bridge, state, timerState.getSelectedPreset(), seconds, timerState.getBlinkVisibility(), {
+          layoutSettings: activeLayoutSettings(),
+          navigation: currentNavigationState(),
+          presetMinutes: activePresetMinutes(),
+        });
+        retryRenderAfter = 0;
+        if (!glassesReady && isInForeground) {
+          glassesReady = true;
+          console.info('[Timer] Glasses display ready');
+          updateRemoteView();
+        }
+        recordRenderTelemetry(reason, performance.now() - startedAt, 1, state, seconds);
+      } catch (error) {
+        invalidateGlassesLayout();
+        retryRenderAfter = Date.now() + 3000;
+        if (queuedRender === 'tick') queuedRender = null;
+        glassesReady = false;
+        updateRemoteView();
+        console.warn('[Timer] Glasses display unavailable', error);
+      }
+    }
+  } finally {
+    glassesRenderRunning = false;
   }
-  const state = timerState.getState();
-  const selectedPreset = timerState.getSelectedPreset();
-  const remainingSeconds = getRenderRemainingSeconds(reason);
-  const blinkVisibility = timerState.getBlinkVisibility();
-  const startedAt = performance.now();
-  telemetryInFlightRenders++;
-  const queueDepth = telemetryInFlightRenders;
-  pushDetailedLog('[RENDER]', `start-immediate reason=${reason} q=${queueDepth} state=${state} t=${formatTime(remainingSeconds)}`);
-
-  renderUI(
-    bridge,
-    state,
-    selectedPreset,
-    remainingSeconds,
-    blinkVisibility,
-    {
-      layoutSettings: activeLayoutSettings(),
-      navigation: currentNavigationState(),
-      presetMinutes: activePresetMinutes(),
-    },
-  ).then(() => {
-    const elapsedMs = performance.now() - startedAt;
-    recordRenderTelemetry(reason, elapsedMs, queueDepth, state, remainingSeconds);
-  }).catch(err => {
-    pushDetailedLog('[RENDER]', `ERR ${reason.toUpperCase()} ${String(err)}`);
-    console.error('[Timer] renderUI:', err);
-  }).finally(() => {
-    telemetryInFlightRenders = Math.max(0, telemetryInFlightRenders - 1);
-    pushDetailedLog('[RENDER]', `end-immediate reason=${reason} inFlight=${telemetryInFlightRenders}`);
-  });
 }
 
-// â”€â”€ Remote control buttons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function setupRemoteControl() {
   setupPhoneNavigation();
   setActivePhonePage(activePhonePage);
@@ -1121,7 +1044,7 @@ function setupRemoteControl() {
   pushDetailedLog('[REMOTE]', `setupRemoteControl presets=${activePresetMinutes().length}`);
 
   const applyPreset = (minutes: number) => {
-    if (!timerState || !bridge) return;
+    if (!timerState) return;
     pushDetailedLog('[REMOTE]', `preset apply ${minutes}`);
     clearRunningActionPrompt();
     glassesPanel = 'timer';
@@ -1129,40 +1052,16 @@ function setupRemoteControl() {
   };
 
   btnStart?.addEventListener('click', () => {
-    if (!timerState || !bridge) return;
-    const state = timerState.getState();
-    pushDetailedLog('[REMOTE]', `btn-start-pause click state=${state}`);
-
-    if (state === TimerState.RUNNING) {
-      clearRemoteStartPending();
-      clearRunningActionPrompt();
-      timerState.toggleStartPause();
-      return;
-    }
-    if (state === TimerState.PAUSED) {
-      clearRemoteStartPending();
-      clearRunningActionPrompt();
-      glassesPanel = 'timer';
-      timerState.toggleStartPause();
-      return;
-    }
-    if (state === TimerState.IDLE || state === TimerState.DONE) {
-      if (remoteStartScheduledAt !== null) return;
-      clearRunningActionPrompt();
-      glassesPanel = 'timer';
-      timerState.start();
-      remoteStartScheduledAt = Date.now();
-      remoteStartCountdownIntervalId = setInterval(() => updateRemoteView(), REMOTE_START_COUNTDOWN_INTERVAL_MS);
-      remoteStartTimeoutId = setTimeout(() => { clearRemoteStartPending(); updateRemoteView(); }, REMOTE_START_DELAY_MS);
-      pushDetailedLog('[REMOTE]', `delayed-start armed delayMs=${REMOTE_START_DELAY_MS}`);
-      updateRemoteView();
-    }
+    if (!timerState) return;
+    clearRunningActionPrompt();
+    glassesPanel = 'timer';
+    timerState.toggleStartPause();
   });
 
   btnReset?.addEventListener('click', () => {
-    if (!timerState || !bridge) return;
+    if (!timerState) return;
     pushDetailedLog('[REMOTE]', `btn-reset click state=${timerState.getState()}`);
-    clearRemoteStartPending();
+
     clearRunningActionPrompt();
     timerState.resetToPreset();
   });
@@ -1199,11 +1098,11 @@ function setupRemoteControl() {
     pushDetailedLog('[PRESET]', `saved shortcuts=${nextPresets.join('/')}`);
     persistCurrentPresetSettings();
     updateRemoteView();
-    sendToGlassesImmediate('manual');
+    sendToGlasses('manual');
   });
   screenBtns.forEach((button) => {
     button.addEventListener('click', () => {
-      if (!timerState || !bridge) return;
+      if (!timerState) return;
       const target = ((button as HTMLElement).dataset.screen || 'home') as GlassesPanel;
       pushDetailedLog('[REMOTE]', `screen click ${target}`);
       if (target === 'timer') {
@@ -1216,7 +1115,7 @@ function setupRemoteControl() {
 
   layoutBtns.forEach((button) => {
     button.addEventListener('click', () => {
-      if (!timerState || !bridge) return;
+      if (!timerState) return;
 
       const field = (button as HTMLElement).dataset.field as TimerLayoutField | undefined;
       const value = (button as HTMLElement).dataset.value;
@@ -1234,13 +1133,13 @@ function setupRemoteControl() {
       } as TimerLayoutSettings;
       persistCurrentLayoutSettings();
       updateRemoteView();
-      sendToGlassesImmediate('manual');
+      sendToGlasses('manual');
     });
   });
 
   dashboardSizeBtns.forEach((button) => {
     button.addEventListener('click', () => {
-      if (!timerState || !bridge) return;
+      if (!timerState) return;
       const value = (button as HTMLElement).dataset.size as TimerLayoutSettings['format'] | undefined;
       if (!value) return;
 
@@ -1250,13 +1149,13 @@ function setupRemoteControl() {
       };
       persistCurrentLayoutSettings();
       updateRemoteView();
-      sendToGlassesImmediate('manual');
+      sendToGlasses('manual');
     });
   });
 
   dashboardPositionBtns.forEach((button) => {
     button.addEventListener('click', () => {
-      if (!timerState || !bridge) return;
+      if (!timerState) return;
       const vertical = (button as HTMLElement).dataset.vertical as TimerLayoutSettings['vertical'] | undefined;
       const horizontal = (button as HTMLElement).dataset.horizontal as TimerLayoutSettings['horizontal'] | undefined;
       if (!vertical || !horizontal) return;
@@ -1268,7 +1167,7 @@ function setupRemoteControl() {
       };
       persistCurrentLayoutSettings();
       updateRemoteView();
-      sendToGlassesImmediate('manual');
+      sendToGlasses('manual');
     });
   });
 }
@@ -1286,54 +1185,30 @@ function suppressDuplicateGlassesDoubleTap(reason: string): void {
 
 // â”€â”€ Event handlers for glasses â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function syncPageVisibility(nextVisible: boolean): void {
+  const wasVisible = isPageVisible;
   isPageVisible = nextVisible;
-  pushDetailedLog('[PAGE]', `visibility visible=${isPageVisible}`);
-
-  if (!timerState) {
-    return;
-  }
-
+  if (!timerState) return;
   if (!isPageVisible) {
     persistCurrentTimerState();
-    timerState.handleBackground();
     return;
   }
 
   timerState.handleForeground();
   syncDisplayTickerWithState(timerState.getState());
   updateRemoteView();
-  persistCurrentTimerState();
-
-  if (bridge) {
-    sendToGlassesImmediate('foreground');
-  }
+  if (!wasVisible) persistCurrentTimerState(true);
+  if (!wasVisible || !glassesReady) sendToGlasses('foreground');
 }
 
 function attachPageLifecycleHandlers(): void {
   document.addEventListener('visibilitychange', () => syncPageVisibility(!document.hidden));
-  window.addEventListener('pageshow', () => syncPageVisibility(true));
+  window.addEventListener('pageshow', () => syncPageVisibility(!document.hidden));
   window.addEventListener('pagehide', () => syncPageVisibility(false));
-
-  // Extra fallbacks for mobile browsers that don't reliably fire visibilitychange
-  // when the screen turns back on (e.g. Chrome on Android).
+  document.addEventListener('freeze', () => syncPageVisibility(false));
+  document.addEventListener('resume', () => syncPageVisibility(!document.hidden));
   window.addEventListener('focus', () => {
-    if (document.hidden) return; // page is still hidden, ignore
-    syncPageVisibility(true);
+    if (!document.hidden) syncPageVisibility(true);
   });
-
-  // Page Lifecycle API (Chrome 68+): freeze = screen off / background kill
-  window.addEventListener('freeze', () => syncPageVisibility(false));
-  window.addEventListener('resume', () => syncPageVisibility(!document.hidden));
-
-  // Heartbeat: every 10 s, if the page is supposed to be visible but the timer
-  // hasn't been synced recently, force a foreground sync. This catches the rare
-  // cases where none of the above events fires after the screen wakes up.
-  setInterval(() => {
-    if (!document.hidden && !isPageVisible) {
-      pushDetailedLog('[PAGE]', 'heartbeat detected stale invisible state, resyncing');
-      syncPageVisibility(true);
-    }
-  }, 10_000);
 }
 
 function attachRawEvenHubEventFallback(): void {
@@ -1375,6 +1250,22 @@ function setupEventHandlers() {
     pushDetailedLog('[EVENT]', 'setupEventHandlers attached');
     bridge.onEvenHubEvent((event: any) => {
       if (!timerState) return;
+      const itemID = event.menuItemClickEvent?.itemID;
+      if (itemID !== undefined) {
+        if (itemID === TIMER_MENU.toggle) {
+          clearRunningActionPrompt();
+          glassesPanel = 'timer';
+          timerState.toggleStartPause();
+        } else if (itemID === TIMER_MENU.reset) {
+          if (isTimerRunning() || timerState.getState() === TimerState.PAUSED) {
+            showResetConfirmationPrompt();
+          } else {
+            timerState.resetToPreset();
+          }
+        }
+        return;
+      }
+      if (event.audioEvent) return;
       const listEventType = event?.listEvent?.eventType;
       const textEventType = event?.textEvent?.eventType;
       const sysEventType = event?.sysEvent?.eventType;
@@ -1390,19 +1281,25 @@ function setupEventHandlers() {
       console.log('Even Hub event:', event);
 
       if (sysEventType === OsEventTypeList.FOREGROUND_ENTER_EVENT) {
+        const wasActive = isInForeground;
         isInForeground = true;
-        pushDetailedLog('[EVENT]', 'enterForeground');
         timerState.handleForeground();
         syncDisplayTickerWithState(timerState.getState());
         updateRemoteView();
-        persistCurrentTimerState();
-        sendToGlassesImmediate('foreground');
+        if (!wasActive) persistCurrentTimerState(true);
+        if (!wasActive || !glassesReady) sendToGlasses('foreground');
         return;
       }
       if (sysEventType === OsEventTypeList.FOREGROUND_EXIT_EVENT) {
-        pushDetailedLog('[EVENT]', 'exitForeground');
+        // The contextual menu also sends this event when its overlay closes.
+        persistCurrentTimerState();
+        return;
+      }
+      if (sysEventType === OsEventTypeList.SYSTEM_EXIT_EVENT || sysEventType === OsEventTypeList.ABNORMAL_EXIT_EVENT) {
         isInForeground = false;
-        timerState.handleBackground();
+        glassesReady = false;
+        queuedRender = null;
+        stopDisplayTicker();
         persistCurrentTimerState();
         updateRemoteView();
         return;
@@ -1459,7 +1356,7 @@ function handleSingleTap(source: InteractionSource) {
     }
 
     if (resetConfirmationVisible) {
-      clearRemoteStartPending();
+
       clearRunningActionPrompt();
       glassesPanel = 'timer';
       timerState.resetToPreset();
@@ -1472,7 +1369,6 @@ function handleSingleTap(source: InteractionSource) {
         return;
       }
 
-      clearRemoteStartPending();
       clearRunningActionPrompt();
       timerState.pause();
       return;
@@ -1494,7 +1390,7 @@ function handleSingleTap(source: InteractionSource) {
     }
 
     if (resetConfirmationVisible) {
-      clearRemoteStartPending();
+
       clearRunningActionPrompt();
       glassesPanel = 'timer';
       timerState.resetToPreset();
@@ -1507,7 +1403,6 @@ function handleSingleTap(source: InteractionSource) {
         return;
       }
 
-      clearRemoteStartPending();
       clearRunningActionPrompt();
       timerState.start();
       return;
@@ -1533,7 +1428,6 @@ function handleSingleTap(source: InteractionSource) {
       return;
     }
 
-    clearRemoteStartPending();
     clearRunningActionPrompt();
     glassesPanel = 'timer';
     timerState.resetToPreset();
@@ -1553,7 +1447,7 @@ function handleSingleTap(source: InteractionSource) {
     );
     persistCurrentLayoutSettings();
     updateRemoteView();
-    sendToGlassesImmediate('manual');
+    sendToGlasses('manual');
     return;
   }
 
@@ -1563,7 +1457,6 @@ function handleSingleTap(source: InteractionSource) {
       return;
     }
 
-    clearRemoteStartPending();
     clearRunningActionPrompt();
     timerState.start();
     return;
@@ -1605,12 +1498,11 @@ function handleDoubleTap(source: InteractionSource): void {
       suppressDuplicateGlassesDoubleTap('close-running-actions');
       clearRunningActionPrompt();
       updateRemoteView();
-      sendToGlassesImmediate('manual');
+      sendToGlasses('manual');
       pushDetailedLog('[INPUT]', 'doubleTap running -> close actions');
       return;
     }
 
-    clearRemoteStartPending();
     clearRunningActionPrompt();
     openHomePanel(true);
     pushDetailedLog('[INPUT]', 'doubleTap running -> dashboard');
@@ -1633,7 +1525,7 @@ function handleDoubleTap(source: InteractionSource): void {
       suppressDuplicateGlassesDoubleTap('close-paused-actions');
       clearRunningActionPrompt();
       updateRemoteView();
-      sendToGlassesImmediate('manual');
+      sendToGlasses('manual');
       pushDetailedLog('[INPUT]', 'doubleTap paused -> close actions');
       return;
     }
@@ -1661,7 +1553,7 @@ function handleDoubleTap(source: InteractionSource): void {
     }
 
     pushDetailedLog('[APP]', 'request exit confirmation');
-    bridge.shutDownPageContainer(1);
+    void withBridgeDeadline(bridge.shutDownPageContainer(1)).catch(error => console.warn('[Timer] Could not close display', error));
     return;
   }
 
@@ -1670,7 +1562,6 @@ function handleDoubleTap(source: InteractionSource): void {
     return;
   }
 
-  clearRemoteStartPending();
   clearRunningActionPrompt();
   timerState.resetToPreset();
 }
@@ -1694,14 +1585,14 @@ function handleSwipe(dir: 1 | -1, source: InteractionSource) {
       layoutEditorVisible = false;
       layoutEditorField = 'format';
       updateRemoteView();
-      sendToGlassesImmediate('manual');
+      sendToGlasses('manual');
       return;
     }
 
     layoutEditorField = nextGlassesLayoutField(layoutEditorField, dir);
     pushDetailedLog('[LAYOUT]', `swipe field=${layoutEditorField}`);
     updateRemoteView();
-    sendToGlassesImmediate('manual');
+    sendToGlasses('manual');
     return;
   }
 
@@ -1710,7 +1601,7 @@ function handleSwipe(dir: 1 | -1, source: InteractionSource) {
       timerActionSelection = timerActionSelection === 'primary' ? 'reset' : 'primary';
       pushDetailedLog('[NAV]', `timer action selection=${timerActionSelection}`);
       updateRemoteView();
-      sendToGlassesImmediate('manual');
+      sendToGlasses('manual');
       return;
     }
 
@@ -1729,7 +1620,7 @@ function handleSwipe(dir: 1 | -1, source: InteractionSource) {
     idleTimerActionSelection = idleTimerActionSelection === 'start' ? 'layout' : 'start';
     pushDetailedLog('[NAV]', `idle timer action selection=${idleTimerActionSelection}`);
     updateRemoteView();
-    sendToGlassesImmediate('manual');
+    sendToGlasses('manual');
     return;
   }
 
@@ -1788,133 +1679,58 @@ function attachTimerStateCallbacks(): void {
     if (state) {
       syncDisplayTickerWithState(state);
     }
-    sendToGlassesImmediate('state');
+    sendToGlasses('state');
   });
 }
 
-async function init() {
-  try {
-    pushDetailedLog('[APP]', 'init start');
-    setUiDebugLogger((line) => pushDetailedLog('', line));
-    resetPreviousTexts();
-    attachPageLifecycleHandlers();
+async function init(): Promise<void> {
+  setupTheme();
+  setUiDebugLogger((line) => pushDetailedLog('', line));
+  attachPageLifecycleHandlers();
+  setupRemoteControl();
+  updateRemoteView();
+
+  const transport = window as Window & { flutter_inappwebview?: unknown; webkit?: { messageHandlers?: unknown } };
+  // The SDK object exists in ordinary browsers too, but the native host is what can draw the HUD.
+  const inEvenHost = Boolean(transport.flutter_inappwebview || transport.webkit?.messageHandlers);
+  if (inEvenHost) {
+    try {
+      bridge = await withBridgeDeadline(waitForEvenAppBridge());
+    } catch (error) {
+      console.warn('[Timer] Could not connect to Even Hub', error);
+    }
+  }
+
+  const [layout, presets, snapshot] = await Promise.all([
+    loadTimerLayoutSettings(bridge),
+    loadTimerPresetSettings(bridge),
+    loadTimerRuntimeSnapshot(bridge),
+  ]);
+  committedLayoutSettings = layout;
+  committedPresetSettings = presets;
+  timerState = new TimerStateManager();
+  timerState.setOnDebugLog((line) => pushDetailedLog('', line));
+  timerState.setDoneBlinkCount(committedLayoutSettings.doneBlinkCount);
+
+  if (snapshot) {
+    timerState.restoreFromSnapshot(snapshot);
+    if (timerState.getState() !== TimerState.IDLE) glassesPanel = 'timer';
+  }
+  lastKnownTimerState = timerState.getState();
+  attachTimerStateCallbacks();
+  updateRemoteView();
+  persistCurrentTimerState();
+  syncDisplayTickerWithState(timerState.getState());
+
+  if (bridge) {
     attachRawEvenHubEventFallback();
-    updateRemoteView();
-    bridge = await waitForEvenAppBridge();
-    pushDetailedLog('[APP]', `bridge received=${Boolean(bridge)}`);
-    console.log('[Boot] Bridge received');
-    attachRawEvenHubEventFallback();
-    updateRemoteView();
-
-    if (!bridge) {
-      pushDetailedLog('[APP]', 'bridge unavailable');
-      console.error('[Boot] Bridge not available');
-      const s = document.getElementById('remote-status');
-      if (s) { s.textContent = 'Connection unavailable'; s.className = 'status-pill error'; }
-      committedPresetSettings = await loadTimerPresetSettings(null);
-      pushDetailedLog('[PRESET]', `loaded local shortcuts=${activePresetMinutes().join('/')}`);
-      timerState = new TimerStateManager();
-      timerState.setOnDebugLog((line) => pushDetailedLog('', line));
-      timerState.setDoneBlinkCount(committedLayoutSettings.doneBlinkCount);
-      attachTimerStateCallbacks();
-      lastKnownTimerState = timerState.getState();
-      const restoredLocalTimerSnapshot = await loadTimerRuntimeSnapshot(null);
-      if (restoredLocalTimerSnapshot) {
-        timerState.restoreFromSnapshot(restoredLocalTimerSnapshot);
-        glassesPanel = timerState.getState() === TimerState.RUNNING ? 'timer' : 'home';
-        lastKnownTimerState = timerState.getState();
-        pushDetailedLog(
-          '[STATE]',
-          `restored local state=${timerState.getState()} preset=${timerState.getSelectedPreset()} remaining=${timerState.getRemainingSeconds()}s`,
-        );
-        persistCurrentTimerState();
-      }
-      setupRemoteControl();
-      updateRemoteView();
-      return;
-    }
-
-    committedLayoutSettings = await loadTimerLayoutSettings(bridge);
-    committedPresetSettings = await loadTimerPresetSettings(bridge);
-    pushDetailedLog(
-      '[LAYOUT]',
-      `loaded format=${committedLayoutSettings.format} vertical=${committedLayoutSettings.vertical} horizontal=${committedLayoutSettings.horizontal}`,
-    );
-    pushDetailedLog('[PRESET]', `loaded shortcuts=${activePresetMinutes().join('/')}`);
-
-    timerState = new TimerStateManager();
-    timerState.setOnDebugLog((line) => pushDetailedLog('', line));
-    timerState.setDoneBlinkCount(committedLayoutSettings.doneBlinkCount);
-    attachTimerStateCallbacks();
-    lastKnownTimerState = timerState.getState();
-
-    const restoredTimerSnapshot = await loadTimerRuntimeSnapshot(bridge);
-    if (restoredTimerSnapshot) {
-      timerState.restoreFromSnapshot(restoredTimerSnapshot);
-      glassesPanel = timerState.getState() === TimerState.RUNNING ? 'timer' : 'home';
-      lastKnownTimerState = timerState.getState();
-      pushDetailedLog(
-        '[STATE]',
-        `restored state=${timerState.getState()} preset=${timerState.getSelectedPreset()} remaining=${timerState.getRemainingSeconds()}s`,
-      );
-      persistCurrentTimerState();
-    } else {
-      pushDetailedLog('[STATE]', 'no persisted timer state found');
-    }
-
-    setupRemoteControl();
-
-    const ok = await createPageContainers(
-      bridge,
-      timerState.getState(),
-      timerState.getSelectedPreset(),
-      timerState.getRemainingSeconds(),
-      committedLayoutSettings,
-      activePresetMinutes(),
-      currentNavigationState(),
-    );
-    pushDetailedLog('[APP]', `createPageContainers ok=${ok}`);
-    if (!ok) {
-      console.error('Failed to create page containers');
-      await renderUI(bridge, TimerState.IDLE, 5, 300, true, {
-        debugMessage: 'ERROR: container creation failed',
-        layoutSettings: committedLayoutSettings,
-        navigation: currentNavigationState(),
-        presetMinutes: activePresetMinutes(),
-      });
-      const s = document.getElementById('remote-status');
-      if (s) { s.textContent = 'Display creation error'; s.className = 'status-pill error'; }
-      return;
-    }
-
     setupEventHandlers();
-    await renderUI(bridge, timerState.getState(), timerState.getSelectedPreset(), timerState.getRemainingSeconds(), true, {
-      layoutSettings: committedLayoutSettings,
-      navigation: currentNavigationState(),
-      presetMinutes: activePresetMinutes(),
-    });
-    pushDetailedLog('[APP]', 'initial render complete');
-    syncDisplayTickerWithState(timerState.getState());
-    isInitialized = true;
-    updateRemoteView();
-  } catch (err) {
-    pushDetailedLog('[APP]', `init error ${String(err)}`);
-    console.error('Failed to initialize:', err);
-    const s = document.getElementById('remote-status');
-    if (s) { s.textContent = `Error: ${err}`; s.className = 'status-pill error'; }
+    sendToGlasses('foreground');
   }
 }
 
-window.addEventListener('beforeunload', () => {
-  pushDetailedLog('[APP]', 'beforeunload');
-  stopDisplayTicker();
-  clearRemoteStartPending();
-  persistCurrentTimerState();
-  if (bridge && isInitialized) {
-    try { bridge.shutDownPageContainer(0); } catch {}
-  }
-  setUiDebugLogger(null);
-  timerState?.cleanup();
+void init().catch(error => {
+  console.error('[Timer] Failed to initialize', error);
+  const status = document.getElementById('remote-status');
+  if (status) status.textContent = 'Could not load timer';
 });
-
-init();

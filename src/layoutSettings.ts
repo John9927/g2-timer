@@ -1,3 +1,4 @@
+import { withBridgeDeadline } from './bridgeDeadline';
 export const TIMER_LAYOUT_STORAGE_KEY = 'g2-timer:layout-settings:v1';
 
 export const TIMER_LAYOUT_FORMATS = ['large', 'compact'] as const;
@@ -188,7 +189,7 @@ export async function loadTimerLayoutSettings(bridge: LayoutStorageBridge | null
 
   if (bridge?.getLocalStorage) {
     try {
-      raw = await bridge.getLocalStorage(TIMER_LAYOUT_STORAGE_KEY);
+      raw = await withBridgeDeadline(bridge.getLocalStorage(TIMER_LAYOUT_STORAGE_KEY));
     } catch {}
   }
 
@@ -214,11 +215,10 @@ export async function saveTimerLayoutSettings(
   const normalized = normalizeTimerLayoutSettings(settings);
   const serialized = JSON.stringify(normalized);
 
+  writeWindowStorage(serialized);
   if (bridge?.setLocalStorage) {
     try {
-      await bridge.setLocalStorage(TIMER_LAYOUT_STORAGE_KEY, serialized);
+      await withBridgeDeadline(bridge.setLocalStorage(TIMER_LAYOUT_STORAGE_KEY, serialized));
     } catch {}
   }
-
-  writeWindowStorage(serialized);
 }

@@ -1,3 +1,4 @@
+import { withBridgeDeadline } from './bridgeDeadline';
 import { TimerState } from './constants';
 import {
   StartUpPageCreateResult,
@@ -6,6 +7,11 @@ import {
   TextContainerUpgrade,
   ImageRawDataUpdate,
   ImageContainerProperty,
+  ImageRawDataUpdateResult,
+  MenuContainerProperty,
+  MenuItemProperty,
+  RebuildPageContainer,
+  type EvenAppBridge,
 } from '@evenrealities/even_hub_sdk';
 import {
   DEFAULT_TIMER_LAYOUT_SETTINGS,
@@ -13,7 +19,6 @@ import {
   type TimerLayoutSettings,
 } from './layoutSettings';
 import {
-  COMPACT_TIMER_HEIGHT,
   DIGIT_HEIGHT,
   DISPLAY_HEIGHT,
   DISPLAY_WIDTH,
@@ -30,7 +35,6 @@ import {
 export type UiDebugLogFn = (line: string) => void;
 
 interface RenderUiOptions {
-  debugMessage?: string;
   layoutSettings?: TimerLayoutSettings;
   navigation?: GlassesNavigationState;
   presetMinutes?: number[];
@@ -63,6 +67,12 @@ type UiScreenMode =
   | 'timer-reset-confirm';
 type PixelPattern = number[][];
 
+export const TIMER_MENU = { toggle: 1, reset: 2 } as const;
+const timerMenu = new MenuContainerProperty({ menuItems: [
+  new MenuItemProperty({ itemID: TIMER_MENU.toggle, itemName: 'Start / Pause' }),
+  new MenuItemProperty({ itemID: TIMER_MENU.reset, itemName: 'Reset timer' }),
+] });
+
 const DISPLAY_CONTAINER_ID = 1;
 const MP_CONTAINER_ID = 2;
 const MSS_CONTAINER_ID = 3;
@@ -73,11 +83,9 @@ const MSS_CONTAINER_NAME = 'timer-ss';
 
 const DIGIT_SCALE = 10;
 const DIGIT_BASE_WIDTH = 5;
-const DIGIT_BASE_HEIGHT = 7;
 const COLON_BASE_WIDTH = 3;
 const CACHE_WARM_MINUTES = 180;
 
-const MINUTE_DIGIT_GAP = 1;
 const SECOND_DIGIT_GAP = 1;
 
 const DIGIT_PATTERNS: Record<string, PixelPattern> = {
@@ -104,14 +112,10 @@ const COLON_PATTERN: PixelPattern = [
   [0, 0, 0],
 ];
 
-let currentScreenMode: UiScreenMode | null = null;
 let lastDisplayedTime = '';
 let lastTextContent = '';
 let areTimerImagesVisible = false;
-let glassesUpdateInFlight = false;
-let pendingUpdate: { bridge: any; seconds: number; forceAll: boolean; sessionId: number } | null = null;
 let cacheWarmPromise: Promise<void> | null = null;
-let renderSessionId = 0;
 let uiDebugLog: UiDebugLogFn | null = null;
 let startupCreated = false;
 let currentLayoutSignature = '';
@@ -141,19 +145,6 @@ function getContext(): CanvasRenderingContext2D | null {
   return ctx;
 }
 
-function startRenderSession(nextScreen: UiScreenMode): number {
-  const previousScreen = currentScreenMode;
-  renderSessionId += 1;
-  currentScreenMode = nextScreen;
-  pendingUpdate = null;
-  debug(`startRenderSession #${renderSessionId} ${String(previousScreen)} -> ${nextScreen}`);
-  return renderSessionId;
-}
-
-function isLargeTimerSessionActive(sessionId: number): boolean {
-  return currentScreenMode === 'timer-large' && sessionId === renderSessionId;
-}
-
 export function getTextMetrics(text: string) {
   return { contentLength: new TextEncoder().encode(text).length, contentOffset: 0 };
 }
@@ -162,17 +153,6 @@ export function formatTime(seconds: number): string {
   const safe = Math.max(0, seconds);
   const minutes = Math.floor(safe / 60);
   return `${String(minutes).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`;
-}
-
-function timeStringToSeconds(time: string): number {
-  if (!time.includes(':')) return Number.MAX_SAFE_INTEGER;
-  const [minuteText, secondText] = time.split(':');
-  const minutes = parseInt(minuteText, 10);
-  const seconds = parseInt(secondText, 10);
-  if (!Number.isFinite(minutes) || !Number.isFinite(seconds)) {
-    return Number.MAX_SAFE_INTEGER;
-  }
-  return minutes * 60 + seconds;
 }
 
 function buildPresetRows(presetMinutes: number[], selectedPreset: number): string[] {
@@ -203,14 +183,13 @@ function buildPresetContent(
   const tapHint = layoutSettings.showLayoutSummaryOnGlasses ? 'Tap: start/layout' : 'Tap: start';
 
   return [
-    'Timer',
-    `${selectedPreset} min ready`,
-    ...layoutRow,
-    ...(rows.length ? rows : ['No shortcuts']),
+    'TIMER  /  PRESETS',
     '',
-    'Swipe: shortcuts',
-    tapHint,
-    '2Tap: menu',
+    `${selectedPreset} min ready`,
+    ...(rows.length ? rows : ['No shortcuts']),
+    ...layoutRow,
+    '',
+    `Swipe: shortcuts  •  ${tapHint}`,
   ].join('\n');
 }
 
@@ -235,12 +214,12 @@ function buildHomeContent(
     : [];
 
   return [
-    'G2 Timer',
-    `> Timer  ${timerLabel}`,
+    'G2 TIMER',
+    '',
+    `>  Timer  /  ${timerLabel}`,
     ...layoutRow,
     '',
-    'Tap: open',
-    '2Tap: exit',
+    'Tap: open  •  Double tap: exit',
   ].join('\n');
 }
 
@@ -278,7 +257,7 @@ function buildIdleTimerActionContent(
 
 function buildTimerOverlayText(state: TimerState, blinkVisible: boolean): string {
   if (state === TimerState.DONE) {
-    return blinkVisible ? '0:00' : ' ';
+    return blinkVisible ? '00:00' : ' ';
   }
 
   return ' ';
@@ -286,7 +265,7 @@ function buildTimerOverlayText(state: TimerState, blinkVisible: boolean): string
 
 function buildCompactTimerContent(state: TimerState, remainingSeconds: number, blinkVisible: boolean): string {
   if (state === TimerState.DONE) {
-    return blinkVisible ? '0:00' : ' ';
+    return blinkVisible ? '00:00' : ' ';
   }
 
   const time = formatTime(remainingSeconds);
@@ -595,215 +574,100 @@ function buildContainerPayload(
   return {
     containerTotalNum: textObject.length + (imageObject?.length || 0),
     textObject,
-    ...(imageObject ? { imageObject } : {}),
+    imageObject,
+    menuObject: timerMenu,
   };
 }
 
 async function ensurePageLayout(
-  bridge: any,
+  bridge: EvenAppBridge,
   screen: UiScreenMode,
   layoutSettings: TimerLayoutSettings,
   initialContent: string,
   remainingSeconds: number,
-): Promise<boolean> {
+): Promise<void> {
   const nextSignature = buildLayoutSignature(screen, layoutSettings, remainingSeconds);
-  if (currentLayoutSignature === nextSignature) {
-    return true;
-  }
+  if (currentLayoutSignature === nextSignature) return;
 
   const payload = buildContainerPayload(screen, layoutSettings, initialContent, remainingSeconds);
-
-  try {
-    if (!startupCreated) {
-      const result = await bridge.createStartUpPageContainer(new CreateStartUpPageContainer(payload));
-      if (StartUpPageCreateResult.normalize(result) !== StartUpPageCreateResult.success) {
-        debug(`createStartUpPageContainer failed result=${String(result)}`);
-        console.error('[UI] createStartUpPageContainer failed:', result);
-        return false;
-      }
-      startupCreated = true;
-      debug(`startup layout created signature=${nextSignature}`);
-    } else {
-      const rebuilt = await bridge.rebuildPageContainer(payload);
-      if (!rebuilt) {
-        debug(`rebuildPageContainer failed signature=${nextSignature}`);
-        console.error('[UI] rebuildPageContainer failed');
-        return false;
-      }
-      debug(`layout rebuilt signature=${nextSignature}`);
+  let created = false;
+  if (!startupCreated) {
+    const result = await withBridgeDeadline(bridge.createStartUpPageContainer(new CreateStartUpPageContainer(payload)));
+    created = result === StartUpPageCreateResult.success;
+    if (!created && result !== StartUpPageCreateResult.invalid) {
+      throw new Error(`Even Hub rejected the initial display (${result})`);
     }
-
-    currentLayoutSignature = nextSignature;
-    lastTextContent = '';
-    lastDisplayedTime = '';
-    areTimerImagesVisible = false;
-    pendingUpdate = null;
-
-    if (screen === 'timer-large') {
-      void warmBaseCache();
-    }
-
-    return true;
-  } catch (error) {
-    debug(`ensurePageLayout error ${String(error)}`);
-    console.error('[UI] ensurePageLayout error:', error);
-    return false;
   }
+  if (!created) {
+    // The host can keep the page across WebView reloads. Try rebuilding the existing page.
+    const rebuilt = await withBridgeDeadline(bridge.rebuildPageContainer(new RebuildPageContainer(payload)));
+    if (!rebuilt) {
+      startupCreated = false;
+      throw new Error('Even Hub could not rebuild the display');
+    }
+  }
+
+  startupCreated = true;
+  currentLayoutSignature = nextSignature;
+  lastTextContent = initialContent;
+  lastDisplayedTime = '';
+  areTimerImagesVisible = false;
+  debug(`layout ready signature=${nextSignature}`);
+  if (screen === 'timer-large') void warmBaseCache();
 }
 
-async function pushImage(bridge: any, id: number, name: string, data: number[]): Promise<void> {
-  if (!data.length) {
-    debug(`pushImage skipped empty id=${id} name=${name}`);
-    return;
-  }
-  const startedAt = performance.now();
-  await bridge.updateImageRawData(new ImageRawDataUpdate({
+async function pushImage(bridge: EvenAppBridge, id: number, name: string, data: number[]): Promise<void> {
+  if (!data.length) throw new Error(`No image data for ${name}`);
+  const result = await withBridgeDeadline(bridge.updateImageRawData(new ImageRawDataUpdate({
     containerID: id,
     containerName: name,
     imageData: data,
-  }));
-  debug(`pushImage ok id=${id} name=${name} bytes=${data.length} took=${(performance.now() - startedAt).toFixed(1)}ms`);
+  })));
+  if (!ImageRawDataUpdateResult.isSuccess(result)) {
+    throw new Error(`Even Hub rejected ${name} (${result})`);
+  }
 }
 
-function pushText(bridge: any, content: string, force = false): void {
-  if (!force && content === lastTextContent) {
-    debug('pushText skipped unchanged');
-    return;
-  }
+async function pushText(bridge: EvenAppBridge, content: string): Promise<void> {
+  if (content === lastTextContent) return;
 
   const metrics = getTextMetrics(content);
-  const startedAt = performance.now();
-  bridge.textContainerUpgrade(new TextContainerUpgrade({
+  const updated = await withBridgeDeadline(bridge.textContainerUpgrade(new TextContainerUpgrade({
     containerID: DISPLAY_CONTAINER_ID,
     containerName: DISPLAY_CONTAINER_NAME,
     content,
     contentLength: metrics.contentLength,
     contentOffset: metrics.contentOffset,
-  }));
-  const firstLine = content.split('\n')[0] || '';
-  debug(`pushText ${force ? 'force' : 'normal'} len=${metrics.contentLength} firstLine="${firstLine}" took=${(performance.now() - startedAt).toFixed(1)}ms`);
+  })));
+  if (!updated) throw new Error('Even Hub rejected the timer text update');
   lastTextContent = content;
 }
 
-async function applyTimerImages(bridge: any, seconds: number, forceAll: boolean): Promise<void> {
-  const sessionId = renderSessionId;
-  if (!isLargeTimerSessionActive(sessionId)) {
-    debug(`applyTimerImages skipped stale session=${sessionId}`);
-    return;
-  }
-
+async function applyTimerImages(bridge: EvenAppBridge, seconds: number): Promise<void> {
   const time = formatTime(seconds);
-  const [minuteGroup, secondPair = '00'] = time.split(':');
-  const [prevMinuteGroup = '', prevSecondPair = ''] = lastDisplayedTime.split(':');
+  const [minutes, secondPair] = time.split(':');
+  const [previousMinutes, previousSeconds] = lastDisplayedTime.split(':');
 
-  const needMm = forceAll || !areTimerImagesVisible || minuteGroup !== prevMinuteGroup;
-  const needSs = forceAll || !areTimerImagesVisible || secondPair !== prevSecondPair;
-  if (!needMm && !needSs && !forceAll) {
-    debug(`applyTimerImages skip no-diff time=${time}`);
-    return;
+  if (!areTimerImagesVisible || secondPair !== previousSeconds) {
+    await pushImage(bridge, MSS_CONTAINER_ID, MSS_CONTAINER_NAME, await getSsBytes(secondPair));
   }
-
-  debug(`applyTimerImages time=${time} needMm=${needMm} needSs=${needSs} force=${forceAll}`);
-
-  if (needSs) {
-    const ssData = await getSsBytes(secondPair);
-    if (!isLargeTimerSessionActive(sessionId)) {
-      debug(`applyTimerImages stale before SS push session=${sessionId}`);
-      return;
-    }
-    await pushImage(bridge, MSS_CONTAINER_ID, MSS_CONTAINER_NAME, ssData);
-  }
-
-  if (needMm) {
-    const mmData = await getMinuteGroupBytes(minuteGroup);
-    if (!isLargeTimerSessionActive(sessionId)) {
-      debug(`applyTimerImages stale before MM push session=${sessionId}`);
-      return;
-    }
-    await pushImage(bridge, MP_CONTAINER_ID, MP_CONTAINER_NAME, mmData);
-  }
-
-  if (!isLargeTimerSessionActive(sessionId)) {
-    debug(`applyTimerImages stale after pushes session=${sessionId}`);
-    return;
+  if (!areTimerImagesVisible || minutes !== previousMinutes) {
+    await pushImage(bridge, MP_CONTAINER_ID, MP_CONTAINER_NAME, await getMinuteGroupBytes(minutes));
   }
 
   lastDisplayedTime = time;
   areTimerImagesVisible = true;
-  debug(`applyTimerImages committed time=${time}`);
-
-  if (seconds > 0 && isLargeTimerSessionActive(sessionId)) {
-    prefetchSecond(seconds - 1);
-    if (seconds > 1) prefetchSecond(seconds - 2);
-  }
-}
-
-export async function updateGlassesTimer(
-  bridge: any,
-  seconds: number,
-  forceAll = false,
-  sessionId = renderSessionId,
-): Promise<void> {
-  if (!isLargeTimerSessionActive(sessionId)) {
-    debug(`updateGlassesTimer skipped stale session=${sessionId} seconds=${seconds}`);
-    return;
-  }
-
-  if (glassesUpdateInFlight) {
-    const previousPending = pendingUpdate ? `${pendingUpdate.seconds}` : 'none';
-    pendingUpdate = { bridge, seconds, forceAll: Boolean(pendingUpdate?.forceAll || forceAll), sessionId };
-    debug(`updateGlassesTimer queued seconds=${seconds} force=${forceAll} prevPending=${previousPending}`);
-    return;
-  }
-
-  glassesUpdateInFlight = true;
-  const startedAt = performance.now();
-  debug(`updateGlassesTimer start seconds=${seconds} force=${forceAll} session=${sessionId}`);
-  try {
-    if (!isLargeTimerSessionActive(sessionId)) {
-      debug(`updateGlassesTimer aborted stale before apply session=${sessionId}`);
-      return;
-    }
-    await applyTimerImages(bridge, seconds, forceAll);
-    if (pendingUpdate) {
-      const queued = pendingUpdate;
-      pendingUpdate = null;
-      debug(`updateGlassesTimer flush queued seconds=${queued.seconds} force=${queued.forceAll} session=${queued.sessionId}`);
-
-      if (isLargeTimerSessionActive(queued.sessionId)) {
-        const lastSec = timeStringToSeconds(lastDisplayedTime);
-        if (queued.seconds <= lastSec || queued.forceAll) {
-          debug(`updateGlassesTimer applying queued seconds=${queued.seconds} lastSec=${lastSec}`);
-          await applyTimerImages(queued.bridge, queued.seconds, queued.forceAll);
-        } else {
-          debug(`updateGlassesTimer dropped queued seconds=${queued.seconds} lastSec=${lastSec}`);
-        }
-      } else {
-        debug(`updateGlassesTimer dropped queued stale session=${queued.sessionId}`);
-      }
-    }
-  } catch (error) {
-    debug(`updateGlassesTimer error ${String(error)}`);
-    console.error('[UI] updateGlassesTimer error:', error);
-  } finally {
-    glassesUpdateInFlight = false;
-    debug(`updateGlassesTimer end took=${(performance.now() - startedAt).toFixed(1)}ms`);
-  }
+  if (seconds > 0) prefetchSecond(seconds - 1);
 }
 
 export async function renderUI(
-  bridge: any,
+  bridge: EvenAppBridge,
   state: TimerState,
   selectedPreset: number,
   remainingSeconds: number,
-  blinkVisible = true,
-  options: RenderUiOptions = {},
+  blinkVisible: boolean,
+  options: RenderUiOptions,
 ): Promise<void> {
-  if (!bridge) {
-    debug('renderUI skipped no bridge');
-    return;
-  }
-
   const layoutSettings = options.layoutSettings ?? DEFAULT_TIMER_LAYOUT_SETTINGS;
   const navigation = options.navigation ?? {
     panel: 'home',
@@ -815,103 +679,22 @@ export async function renderUI(
     layoutEditorVisible: false,
     layoutEditorField: 'format',
   };
-  const presetMinutes = options.presetMinutes ?? [];
-
-  try {
-    if (options.debugMessage) {
-      const fallbackScreen: UiScreenMode = 'preset';
-      const ok = await ensurePageLayout(bridge, fallbackScreen, layoutSettings, options.debugMessage, remainingSeconds);
-      if (!ok) return;
-      startRenderSession(fallbackScreen);
-      pushText(bridge, options.debugMessage, true);
-      return;
-    }
-
-    const screen = desiredScreenMode(state, navigation, layoutSettings);
-    const displayContent = buildInitialDisplayContent(
-      screen,
-      state,
-      selectedPreset,
-      presetMinutes,
-      remainingSeconds,
-      blinkVisible,
-      navigation,
-      layoutSettings,
-    );
-    const switchedScreen = currentScreenMode !== screen;
-    const ok = await ensurePageLayout(bridge, screen, layoutSettings, displayContent, remainingSeconds);
-    if (!ok) return;
-    const sessionId = switchedScreen ? startRenderSession(screen) : renderSessionId;
-
-    pushText(bridge, displayContent, switchedScreen);
-
-    if (screen !== 'timer-large') {
-      lastDisplayedTime = '';
-      areTimerImagesVisible = false;
-      return;
-    }
-
-    debug(`renderUI timer-large state=${state} remaining=${remainingSeconds}s session=${sessionId}`);
-    await updateGlassesTimer(bridge, remainingSeconds, switchedScreen, sessionId);
-  } catch (error) {
-    debug(`renderUI error ${String(error)}`);
-    console.error('[UI] renderUI error:', error);
-  }
-}
-
-export async function createPageContainers(
-  bridge: any,
-  state: TimerState,
-  selectedPreset = 5,
-  remainingSeconds = selectedPreset * 60,
-  layoutSettings: TimerLayoutSettings = DEFAULT_TIMER_LAYOUT_SETTINGS,
-  presetMinutes: number[] = [],
-  navigation: GlassesNavigationState = {
-    panel: 'home',
-    runningActionPromptVisible: false,
-    timerActionSelection: 'primary',
-    resetConfirmationVisible: false,
-    idleActionPromptVisible: false,
-    idleTimerActionSelection: 'start',
-    layoutEditorVisible: false,
-    layoutEditorField: 'format',
-  },
-): Promise<boolean> {
-  if (!bridge) {
-    debug('createPageContainers skipped no bridge');
-    return false;
-  }
-
   const screen = desiredScreenMode(state, navigation, layoutSettings);
-  const content = buildInitialDisplayContent(
+  const displayContent = buildInitialDisplayContent(
     screen,
     state,
     selectedPreset,
-    presetMinutes,
+    options.presetMinutes ?? [],
     remainingSeconds,
-    true,
+    blinkVisible,
     navigation,
     layoutSettings,
   );
-  const ok = await ensurePageLayout(bridge, screen, layoutSettings, content, remainingSeconds);
-  if (!ok) {
-    return false;
-  }
-
-  startRenderSession(screen);
-  lastTextContent = '';
-  debug('createPageContainers success');
-  return true;
+  await ensurePageLayout(bridge, screen, layoutSettings, displayContent, remainingSeconds);
+  await pushText(bridge, displayContent);
+  if (screen === 'timer-large') await applyTimerImages(bridge, remainingSeconds);
 }
 
-export function resetPreviousTexts(): void {
-  renderSessionId += 1;
-  currentScreenMode = null;
-  lastDisplayedTime = '';
-  lastTextContent = '';
-  areTimerImagesVisible = false;
-  pendingUpdate = null;
-  startupCreated = false;
+export function invalidateGlassesLayout(): void {
   currentLayoutSignature = '';
-  debug('resetPreviousTexts');
 }

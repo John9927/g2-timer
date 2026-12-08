@@ -1,150 +1,29 @@
 # G2 Timer
 
-A minimal countdown timer app for Even Realities G2 glasses, built with TypeScript and Vite.
+A countdown timer for Even Realities G2. Use presets or choose a custom duration of 1–999 minutes, and start, pause, resume or reset the timer from the glasses or the phone. The phone appearance can follow the system setting or use a fixed light or dark theme.
 
-## Features
+## Develop and package
 
-- **Preset durations**: 1, 3, 5, 10, 15, 30, 60 minutes
-- **Simple controls**: Select preset, start/pause, and reset with taps
-- **Optimized UI**: Monochrome green micro-LED HUD display
-- **Efficient updates**: Text updates only once per second when running
-- **Lifecycle aware**: Handles foreground/background transitions properly
+Use Node.js 20.20+ or 22.13+ and npm.
 
-## Installation
-
-1. **Create project** (if not already created):
-   ```bash
-   npx -y create-vite@latest g2-timer --template vanilla-ts
-   cd g2-timer
-   ```
-
-2. **Install dependencies**:
-   ```bash
-   npm install
-   ```
-   
-   If the simulator package fails to install, you can install it globally instead:
-   ```bash
-   npm install -g @evenrealities/evenhub-simulator
-   ```
-   Then update the `dev:sim` script in `package.json` to use `evenhub-simulator` instead of `npx @evenrealities/evenhub-simulator`.
-
-## Usage
-
-### Development with Simulator
-
-Run the app with the Even Hub simulator:
-
-```bash
+```sh
+npm ci
 npm run dev:sim
+npm run even:pack
 ```
 
-This will:
-- Start the Vite dev server on `http://localhost:5173`
-- Launch the Even Hub simulator automatically
-- Display a QR code in the terminal for device pairing (if using real hardware)
+The simulator launches the plugin at `http://localhost:5173`. To preview the phone UI in a browser, use `npm run dev`. To preview on G2, use `npm run dev:qr` and scan the code in Even Hub Prototype mode. The production package, `g2-timer.ehpk`, uses the existing package ID `com.giova.timer` and requires Even Realities app 2.5.0 or later.
 
-### Development for Real Hardware
+Upload the package to the existing app's **Builds** tab in the [Even Hub developer portal](https://hub.evenrealities.com/login). Install a private build in the phone app under **Even Hub → Me → Apps → Private builds**. To launch the build directly from the glasses app menu, use a Beta or public build. See [Even Hub private testing](https://hub.evenrealities.com/docs/test/private-testing).
 
-1. **Start the dev server with QR code**:
-   ```bash
-   npm run dev:qr
-   ```
-   This will start the dev server and display a QR code in the terminal.
+## Glasses controls and timer recovery
 
-2. **Or start the dev server separately**:
-   ```bash
-   npm run dev
-   ```
-   Then in another terminal, generate the QR code:
-   ```bash
-   npm run qr
-   ```
+Tap on the glasses to open the timer from the plugin home. Swipe to cycle presets, then tap to follow the on-screen actions. The system contextual menu also offers **Start / Pause** and **Reset timer**. The Compact and Large display layouts keep their position and completion-blink settings.
 
-3. **Pair your G2 glasses**:
-   - Scan the QR code displayed in the terminal with the Even app on your phone, or
-   - Use the `evenhub-cli` workflow to connect your device
+The countdown saves an absolute deadline and restores its state after the phone app suspends or recreates the plugin. A paused timer keeps its saved remaining time. If the deadline has passed while the WebView was suspended, the timer shows `00:00` on return. The phone OS can suspend the Even Realities WebView, so continuous HUD updates and input delivery during phone lock depend on the host. See [Even Hub lifecycle](https://hub.evenrealities.com/docs/build/background-lifecycle).
 
-3. The app will load on your G2 glasses once connected.
+## Dashboard widget
 
-### Build for Production
+Install the build and add **G2 Timer** to the Dashboard in the Even Realities app. Open the timer once to save its initial state. The widget includes Card and Expanded views and displays the most recent refresh. Even Hub polls at one-minute intervals while its app is running and the widget is on the Dashboard. Controls are available in the plugin.
 
-```bash
-npm run build
-```
-
-The built files will be in the `dist` directory.
-
-### Preview Production Build
-
-```bash
-npm run preview
-```
-
-### Generate QR Code for Vercel Deployment
-
-If you've deployed the app to Vercel at `https://g2-timer.vercel.app/`, you can generate a QR code for easy installation:
-
-```bash
-npm run qr:vercel
-```
-
-This will display a QR code that you can scan with the Even app on your phone to install the G2 Timer app on your glasses.
-
-## Controls
-
-The timer supports the following interactions:
-
-- **Single tap on preset row** or **Single global tap**: Cycle to next preset duration
-- **Tap on time display** or **Double global tap**: Toggle start/pause
-- **Tap on title/status** or **Triple global tap**: Reset timer to selected preset
-
-## Timer States
-
-- **IDLE**: Timer is ready, select a preset to start
-- **RUNNING**: Timer is counting down (updates every second)
-- **PAUSED**: Timer is paused, can resume or reset
-- **DONE**: Timer reached zero (blinks for 3 seconds)
-
-## Technical Details
-
-### Canvas Size
-- **576×288 pixels** - Optimized for G2 HUD display
-
-### Update Strategy
-- Text updates occur **once per second** only when the timer is RUNNING
-- State changes trigger immediate UI updates
-- No image tiling issues (text-only UI, optional icons only update on state change)
-
-### Lifecycle Management
-- Properly handles foreground/background transitions
-- Only one active interval exists at any time
-- Clean shutdown on app exit
-
-## Project Structure
-
-```
-g2-timer/
-├── src/
-│   ├── main.ts          # App initialization and event handling
-│   ├── timerState.ts    # Timer state machine and interval management
-│   ├── ui.ts            # UI rendering functions
-│   └── constants.ts     # Presets, container IDs, layout constants
-├── index.html
-├── package.json
-├── tsconfig.json
-├── vite.config.ts
-└── README.md
-```
-
-## Known Constraints
-
-- Text updates are limited to once per second when running to avoid heavy image updates
-- Image containers (if used) must match container size to avoid tiling issues
-- The app requires Even Hub SDK bridge to be available before initialization
-
-## Troubleshooting
-
-- **Bridge not connecting**: Ensure the simulator is running or your G2 glasses are properly paired
-- **Timer not updating**: Check that the app is in foreground (not backgrounded)
-- **Taps not working**: Verify event handlers are set up correctly and check console for event logs
+The widget reads the timer snapshot from Even Hub storage and uses the existing Vercel deployment's `/api/widget` endpoint to format it. The endpoint keeps no timer records or accounts. `npm run dev` also serves this route for local tests. The Even Hub Simulator previews the plugin. Use **Widget preview** in the Even Realities app to validate the Card and Expanded views, and use an installed build to check live updates. See [Even Hub Widgets](https://hub.evenrealities.com/docs/build/widgets).

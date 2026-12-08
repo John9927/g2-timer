@@ -1,3 +1,4 @@
+import { withBridgeDeadline } from './bridgeDeadline';
 import { MAX_PRESET_MINUTES, MIN_PRESET_MINUTES, PRESETS } from './constants';
 
 export const TIMER_PRESET_STORAGE_KEY = 'g2-timer:preset-settings:v1';
@@ -95,7 +96,7 @@ export async function loadTimerPresetSettings(bridge: PresetStorageBridge | null
 
   if (bridge?.getLocalStorage) {
     try {
-      raw = await bridge.getLocalStorage(TIMER_PRESET_STORAGE_KEY);
+      raw = await withBridgeDeadline(bridge.getLocalStorage(TIMER_PRESET_STORAGE_KEY));
     } catch {}
   }
 
@@ -121,11 +122,10 @@ export async function saveTimerPresetSettings(
   const normalized = normalizeTimerPresetSettings(settings);
   const serialized = JSON.stringify(normalized);
 
+  writeWindowStorage(serialized);
   if (bridge?.setLocalStorage) {
     try {
-      await bridge.setLocalStorage(TIMER_PRESET_STORAGE_KEY, serialized);
+      await withBridgeDeadline(bridge.setLocalStorage(TIMER_PRESET_STORAGE_KEY, serialized));
     } catch {}
   }
-
-  writeWindowStorage(serialized);
 }

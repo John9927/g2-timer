@@ -1,0 +1,38 @@
+{
+  "layout": "layout.json",
+  "config": {
+    "timer": {
+      "type": "string",
+      "source": { "localStorage": "g2-timer:runtime:v1" },
+      "required": false
+    }
+  },
+  "interval": { "seconds": 60 },
+  "data": {
+    "interval": 60,
+    "endpoint": "https://g2-timer.vercel.app/api/widget",
+    "request": {
+      "method": "GET",
+      "url": "https://g2-timer.vercel.app/api/widget",
+      "query": { "timer": { "from": "config.timer" } }
+    },
+    "responseMap": {
+      "time": "$.time",
+      "status": "$.status",
+      "details": "$.details"
+    }
+  },
+  "defaultData": {
+    "config": {},
+    "response": {
+      "time": "Open G2 Timer",
+      "status": "Waiting for timer",
+      "details": "Pick a duration in G2 Timer."
+    }
+  },
+  "bindings": {
+    "time": { "from": "data.time" },
+    "status": { "from": "data.status" },
+    "details": { "from": "data.details" }
+  }
+}

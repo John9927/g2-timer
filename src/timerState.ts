@@ -354,19 +354,8 @@ export class TimerStateManager {
     this.stopBlink();
   }
 
-  // Handle foreground/background lifecycle
   handleForeground(): void {
     this.debug(`handleForeground state=${this.data.state}`);
-    if (this.data.state === TimerState.RUNNING) {
-      this.startInterval();
-      this.syncRemainingWithClock();
-    }
-  }
-
-  handleBackground(): void {
-    this.debug(`handleBackground state=${this.data.state}`);
-    if (this.data.state === TimerState.RUNNING && this.data.intervalId === null) {
-      this.startInterval();
-    }
+    this.syncRemainingWithClock();
   }
 }
