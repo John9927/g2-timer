@@ -1,6 +1,6 @@
 {
   "card": {
-    "containerTotalNum": 5,
+    "containerTotalNum": 6,
     "textObject": [
       {
         "containerID": 1,
@@ -19,6 +19,15 @@
         "width": 300,
         "height": 32,
         "content": "Open Timer to sync"
+      },
+      {
+        "containerID": 3,
+        "containerName": "cadence",
+        "xPosition": 26,
+        "yPosition": 224,
+        "width": 300,
+        "height": 32,
+        "content": "Snapshot every 60 s"
       }
     ],
     "imageObject": [
@@ -85,7 +94,7 @@
         "yPosition": 243,
         "width": 300,
         "height": 32,
-        "content": "Refreshes every minute"
+        "content": "Snapshot every 60 s"
       }
     ],
     "imageObject": [
