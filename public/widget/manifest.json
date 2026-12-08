@@ -1,38 +1,72 @@
 {
   "layout": "layout.json",
   "config": {
+    "snapshot": {
+      "type": "string",
+      "source": {
+        "localStorage": "g2TimerWidgetSnapshot"
+      },
+      "required": false
+    },
     "timer": {
       "type": "string",
-      "source": { "localStorage": "g2-timer:runtime:v1" },
+      "source": {
+        "localStorage": "g2-timer:runtime:v1"
+      },
       "required": false
     }
   },
-  "interval": { "seconds": 60 },
+  "interval": {
+    "seconds": 60
+  },
   "data": {
     "interval": 60,
     "endpoint": "https://g2-timer.vercel.app/api/widget",
     "request": {
       "method": "GET",
       "url": "https://g2-timer.vercel.app/api/widget",
-      "query": { "timer": { "from": "config.timer" } }
+      "query": {
+        "snapshot": {
+          "from": "config.snapshot"
+        },
+        "timer": {
+          "from": "config.timer"
+        }
+      }
     },
     "responseMap": {
-      "time": "$.time",
       "status": "$.status",
-      "details": "$.details"
+      "details": "$.details",
+      "digitsLeft": "$.digitsLeft",
+      "digitsCenter": "$.digitsCenter",
+      "digitsRight": "$.digitsRight"
     }
   },
   "defaultData": {
     "config": {},
     "response": {
-      "time": "Open G2 Timer",
-      "status": "Waiting for timer",
-      "details": "Pick a duration in G2 Timer."
+      "status": "Open Timer to sync",
+      "details": "Start in the Timer app",
+      "digitsLeft": "iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAYAAABw4pVUAAAAX0lEQVR4Ae3BwQ2DQAADsJD9d4ZboOqzQbUdAAAAAAAAAAAAAAAAAAAAAAD+z5WXuY8Mu458cB/5omFKw5SGKQ1TGqY0TGmY0jClAQAAAAAAAAAAAAAAAAAAAAAAfusB+1AIEJ7eptYAAAAASUVORK5CYII=",
+      "digitsCenter": "iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAYAAABw4pVUAAAAj0lEQVR4Ae3BwXHDMAADMIr77+xqgebZ0D0AAQAAAAAAAAAAgP/s5KWeKx+cKy/UMKVhSsOUhikNUxqmNExpmNIAAAAA8IvzXPmSc2XQc+VLGqY0TGmY0jClYUrDlIYpDVMaAAAAAH5x8lLPlQ/OlRdqmNIwpWFKw5SGKQ1TGqY0TGkAAAAAAAAAAAAA/soPVloQNiJNESMAAAAASUVORK5CYII=",
+      "digitsRight": "iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAYAAABw4pVUAAAAYElEQVR4Ae3BwQ0CMQADsDT773x0AcSTIGwHAAAAAAAAAAAAAAAAAAAAAID/c54rH5wrbzxXhp0rP6RhSsOUhikNUxqmNExpmNIwpQEAAAAAAAAAAAAAAAAAAAAAAL7rBb4pCBRyUab6AAAAAElFTkSuQmCC"
     }
   },
   "bindings": {
-    "time": { "from": "data.time" },
-    "status": { "from": "data.status" },
-    "details": { "from": "data.details" }
+    "status": {
+      "from": "data.status"
+    },
+    "details": {
+      "from": "data.details"
+    },
+    "digitsLeft": {
+      "from": "data.digitsLeft"
+    },
+    "digitsCenter": {
+      "from": "data.digitsCenter"
+    },
+    "digitsRight": {
+      "from": "data.digitsRight"
+    }
   }
 }

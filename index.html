@@ -1163,13 +1163,14 @@
       .timer-readout {
         color: var(--timer-accent);
         text-align: center;
-        font-size: clamp(42px, 13vw, 78px);
+        font-size: clamp(58px, 20vw, 100px);
         line-height: 1;
         font-weight: 650;
         font-variant-numeric: tabular-nums;
         letter-spacing: -.055em;
         margin: 8px 0;
       }
+      .timer-readout.long-time { font-size: clamp(50px, 16vw, 88px); }
       .timer-track { height: 4px; background: #355446; border-radius: 10px; overflow: hidden; }
       .timer-track::after { content: ""; display: block; width: var(--remaining); height: 100%; background: var(--timer-accent); }
       .timer-card .main-action {
@@ -1211,6 +1212,23 @@
       .page { padding-bottom: 12px; }
       button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
       .timer-card button:focus-visible { outline-color: var(--timer-accent); }
+      .dashboard-sync { display: grid; justify-items: start; gap: 8px; margin-top: 12px; }
+      .dashboard-sync p:empty { display: none; }
+      .release-notes {
+        width: min(440px, calc(100% - 28px)); max-height: calc(100% - 28px);
+        border: 1px solid var(--border-strong); border-radius: 20px; padding: 22px;
+        background: var(--surface); color: var(--text); box-shadow: var(--shadow);
+      }
+      .release-notes::backdrop { background: rgba(8, 18, 12, .68); }
+      .release-notes h2 { margin: 0; font-size: clamp(22px, 6vw, 28px); letter-spacing: -.025em; }
+      .release-notes ul { list-style: none; margin: 16px 0; padding: 0; }
+      .release-notes li { padding: 9px 0; }
+      .release-notes li + li { border-top: 1px solid var(--border); }
+      .release-notes li strong { display: block; font-size: 15px; margin-bottom: 3px; }
+      .release-notes label { display: flex; align-items: center; gap: 9px; min-height: 44px; font-size: 14px; }
+      .release-notes input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+      .release-notes button { width: 100%; margin-top: 8px; min-height: 44px; background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 700; }
+
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
     </style>
   </head>
@@ -1332,7 +1350,11 @@
             </section>
             <section class="section" aria-labelledby="widget-heading">
               <header class="section-header"><h2 id="widget-heading">Dashboard widget</h2></header>
-              <p class="section-copy">Add G2 Timer under Widgets in the Even Realities app. The Dashboard shows your latest timer status. Open G2 Timer on your glasses to control it.</p>
+              <p class="section-copy">The Dashboard shows the latest timer state and refreshes about once a minute while Even Realities is running. Use the Timer app for duration, start, pause and reset.</p>
+              <div class="dashboard-sync">
+                <button type="button" class="inline-btn" id="sync-dashboard" disabled>Sync timer to Dashboard</button>
+                <p class="section-copy" id="dashboard-sync-status" role="status"></p>
+              </div>
             </section>
             <div class="section">
               <div class="section-header">
@@ -1625,6 +1647,20 @@
         <span>Advanced</span>
       </button>
     </nav>
+
+    <dialog class="release-notes" id="release-notes" aria-labelledby="release-notes-title">
+      <form method="dialog">
+        <h2 id="release-notes-title">What's new in G2 Timer</h2>
+        <ul>
+          <li><strong>Bigger countdown</strong><p class="section-copy">The timer is easier to read on your phone and in both Dashboard views.</p></li>
+          <li><strong>Dashboard timer</strong><p class="section-copy">See the latest timer state at a glance. Use Settings to sync it, and open Timer to change the duration or start it.</p></li>
+          <li><strong>Light, dark or system</strong><p class="section-copy">Choose the phone theme in Appearance.</p></li>
+          <li><strong>Glasses shortcuts and recovery</strong><p class="section-copy">Start, pause or reset from the glasses menu. Reopen Timer to pick up the countdown where it should be.</p></li>
+        </ul>
+        <label><input id="dismiss-release-notes" type="checkbox" /> Don't show these updates again</label>
+        <button type="submit" class="inline-btn" value="continue">Open Timer</button>
+      </form>
+    </dialog>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

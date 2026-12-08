@@ -32,6 +32,7 @@ import {
 import { loadTimerRuntimeSnapshot, saveTimerRuntimeSnapshot } from './timerStorage';
 import { getPreviewAnchor } from './timerLayoutGeometry';
 import { setupTheme } from './theme';
+import { showReleaseNotes } from './releaseNotes';
 import { withBridgeDeadline } from './bridgeDeadline';
 
 let bridge: EvenAppBridge | null = null;
@@ -465,16 +466,19 @@ function persistCurrentPresetSettings(): void {
   });
 }
 
-function persistCurrentTimerState(force = false): void {
-  if (!timerState) return;
+async function persistCurrentTimerState(force = false): Promise<boolean> {
+  if (!timerState) return false;
   const snapshot = timerState.getSnapshot();
   const fingerprint = JSON.stringify([snapshot.state, snapshot.selectedPreset, snapshot.endTimestamp,
     snapshot.state === TimerState.PAUSED ? snapshot.remainingSeconds : null]);
-  if (!force && fingerprint === lastPersistedTimer) return;
+  if (!force && fingerprint === lastPersistedTimer) return false;
   lastPersistedTimer = fingerprint;
-  void saveTimerRuntimeSnapshot(snapshot, bridge).catch((error) => {
+  try {
+    return await saveTimerRuntimeSnapshot(snapshot, bridge);
+  } catch (error) {
     pushDetailedLog('[STATE]', `persist error ${String(error)}`);
-  });
+    return false;
+  }
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -862,7 +866,10 @@ function updateRemoteView() {
     const previewTimeValue = formatTime(remaining);
     const canEditPreset = controlsReady && state === TimerState.IDLE;
     const currentPanel = effectivePanel();
-    if (timerTime) timerTime.textContent = previewTimeValue;
+    if (timerTime) {
+      timerTime.textContent = previewTimeValue;
+      timerTime.classList.toggle('long-time', previewTimeValue.length > 5);
+    }
     if (phoneStateLabel) {
       const label = getPhoneStateLabel(state);
       if (phoneStateLabel.textContent !== label) phoneStateLabel.textContent = label;
@@ -1189,14 +1196,14 @@ function syncPageVisibility(nextVisible: boolean): void {
   isPageVisible = nextVisible;
   if (!timerState) return;
   if (!isPageVisible) {
-    persistCurrentTimerState();
+    void persistCurrentTimerState();
     return;
   }
 
   timerState.handleForeground();
   syncDisplayTickerWithState(timerState.getState());
   updateRemoteView();
-  if (!wasVisible) persistCurrentTimerState(true);
+  if (!wasVisible) void persistCurrentTimerState(true);
   if (!wasVisible || !glassesReady) sendToGlasses('foreground');
 }
 
@@ -1286,13 +1293,13 @@ function setupEventHandlers() {
         timerState.handleForeground();
         syncDisplayTickerWithState(timerState.getState());
         updateRemoteView();
-        if (!wasActive) persistCurrentTimerState(true);
+        if (!wasActive) void persistCurrentTimerState(true);
         if (!wasActive || !glassesReady) sendToGlasses('foreground');
         return;
       }
       if (sysEventType === OsEventTypeList.FOREGROUND_EXIT_EVENT) {
         // The contextual menu also sends this event when its overlay closes.
-        persistCurrentTimerState();
+        void persistCurrentTimerState();
         return;
       }
       if (sysEventType === OsEventTypeList.SYSTEM_EXIT_EVENT || sysEventType === OsEventTypeList.ABNORMAL_EXIT_EVENT) {
@@ -1300,7 +1307,7 @@ function setupEventHandlers() {
         glassesReady = false;
         queuedRender = null;
         stopDisplayTicker();
-        persistCurrentTimerState();
+        void persistCurrentTimerState();
         updateRemoteView();
         return;
       }
@@ -1675,11 +1682,54 @@ function attachTimerStateCallbacks(): void {
     lastKnownTimerState = state ?? null;
     pushDetailedLog('[CALLBACK]', `onStateChange state=${state} t=${timerState ? formatTime(timerState.getRemainingSeconds()) : '--:--'}`);
     updateRemoteView();
-    persistCurrentTimerState();
+    void persistCurrentTimerState();
     if (state) {
       syncDisplayTickerWithState(state);
     }
     sendToGlasses('state');
+  });
+}
+
+let lateBridgeConnection: Promise<void> | null = null;
+
+function connectLateBridge(): Promise<void> {
+  if (bridge) return Promise.resolve();
+  const host = window as Window & { flutter_inappwebview?: { callHandler?: unknown } };
+  if (typeof host.flutter_inappwebview?.callHandler !== 'function') return Promise.resolve();
+
+  lateBridgeConnection ??= withBridgeDeadline(waitForEvenAppBridge()).then(connection => {
+    bridge = connection;
+    attachRawEvenHubEventFallback();
+    setupEventHandlers();
+    if (timerState) syncDisplayTickerWithState(timerState.getState());
+    sendToGlasses('foreground');
+  }).catch(error => {
+    console.warn('[Timer] Could not reconnect to Even Hub', error);
+  }).finally(() => { lateBridgeConnection = null; });
+  return lateBridgeConnection;
+}
+
+function setupDashboardSync(): void {
+  const button = document.querySelector<HTMLButtonElement>('#sync-dashboard');
+  const status = document.getElementById('dashboard-sync-status');
+  if (!button || !status) return;
+  button.disabled = false;
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    status.textContent = 'Saving timer state…';
+    try {
+      await connectLateBridge();
+      if (!bridge) {
+        status.textContent = 'Open Timer from Even Hub to sync the Dashboard.';
+      } else {
+        const saved = await persistCurrentTimerState(true);
+        status.textContent = saved
+          ? 'Timer state saved. Return to the Dashboard to see the next refresh.'
+          : 'Even Hub could not save the timer state. Reopen Timer and try again.';
+      }
+    } finally {
+      button.disabled = false;
+    }
   });
 }
 
@@ -1719,7 +1769,7 @@ async function init(): Promise<void> {
   lastKnownTimerState = timerState.getState();
   attachTimerStateCallbacks();
   updateRemoteView();
-  persistCurrentTimerState();
+  void persistCurrentTimerState();
   syncDisplayTickerWithState(timerState.getState());
 
   if (bridge) {
@@ -1727,6 +1777,8 @@ async function init(): Promise<void> {
     setupEventHandlers();
     sendToGlasses('foreground');
   }
+  setupDashboardSync();
+  void showReleaseNotes(bridge);
 }
 
 void init().catch(error => {

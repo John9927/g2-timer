@@ -1,22 +1,118 @@
 {
   "card": {
-    "containerTotalNum": 3,
-    "textObject": [
-      {"containerID": 1, "containerName": "heading", "xPosition": 24, "yPosition": 32, "width": 304, "height": 32, "content": "G2 TIMER"},
-      {"containerID": 2, "containerName": "time", "xPosition": 24, "yPosition": 92, "width": 304, "height": 32, "content": ""},
-      {"containerID": 3, "containerName": "status", "xPosition": 24, "yPosition": 133, "width": 304, "height": 32, "content": ""}
-    ],
-    "imageObject": []
-  },
-  "expanded": {
     "containerTotalNum": 5,
     "textObject": [
-      {"containerID": 1, "containerName": "heading", "xPosition": 40, "yPosition": 32, "width": 496, "height": 32, "content": "G2 TIMER"},
-      {"containerID": 2, "containerName": "time", "xPosition": 40, "yPosition": 92, "width": 496, "height": 32, "content": ""},
-      {"containerID": 3, "containerName": "status", "xPosition": 40, "yPosition": 133, "width": 496, "height": 32, "content": ""},
-      {"containerID": 4, "containerName": "details", "xPosition": 40, "yPosition": 179, "width": 496, "height": 32, "content": ""},
-      {"containerID": 5, "containerName": "refresh", "xPosition": 40, "yPosition": 235, "width": 496, "height": 32, "content": "Updates at Dashboard refresh"}
+      {
+        "containerID": 1,
+        "containerName": "heading",
+        "xPosition": 26,
+        "yPosition": 26,
+        "width": 300,
+        "height": 32,
+        "content": "G2 TIMER"
+      },
+      {
+        "containerID": 2,
+        "containerName": "status",
+        "xPosition": 26,
+        "yPosition": 168,
+        "width": 300,
+        "height": 32,
+        "content": "Open Timer to sync"
+      }
     ],
-    "imageObject": []
+    "imageObject": [
+      {
+        "containerID": 10,
+        "containerName": "digitsLeft",
+        "xPosition": 26,
+        "yPosition": 60,
+        "width": 100,
+        "height": 100
+      },
+      {
+        "containerID": 11,
+        "containerName": "digitsCenter",
+        "xPosition": 126,
+        "yPosition": 60,
+        "width": 100,
+        "height": 100
+      },
+      {
+        "containerID": 12,
+        "containerName": "digitsRight",
+        "xPosition": 226,
+        "yPosition": 60,
+        "width": 100,
+        "height": 100
+      }
+    ]
+  },
+  "expanded": {
+    "containerTotalNum": 7,
+    "textObject": [
+      {
+        "containerID": 1,
+        "containerName": "heading",
+        "xPosition": 138,
+        "yPosition": 26,
+        "width": 300,
+        "height": 32,
+        "content": "G2 TIMER"
+      },
+      {
+        "containerID": 2,
+        "containerName": "status",
+        "xPosition": 138,
+        "yPosition": 168,
+        "width": 300,
+        "height": 32,
+        "content": "Open Timer to sync"
+      },
+      {
+        "containerID": 3,
+        "containerName": "details",
+        "xPosition": 138,
+        "yPosition": 208,
+        "width": 300,
+        "height": 32,
+        "content": "Start in the Timer app"
+      },
+      {
+        "containerID": 4,
+        "containerName": "cadence",
+        "xPosition": 138,
+        "yPosition": 243,
+        "width": 300,
+        "height": 32,
+        "content": "Refreshes every minute"
+      }
+    ],
+    "imageObject": [
+      {
+        "containerID": 10,
+        "containerName": "digitsLeft",
+        "xPosition": 138,
+        "yPosition": 60,
+        "width": 100,
+        "height": 100
+      },
+      {
+        "containerID": 11,
+        "containerName": "digitsCenter",
+        "xPosition": 238,
+        "yPosition": 60,
+        "width": 100,
+        "height": 100
+      },
+      {
+        "containerID": 12,
+        "containerName": "digitsRight",
+        "xPosition": 338,
+        "yPosition": 60,
+        "width": 100,
+        "height": 100
+      }
+    ]
   }
 }

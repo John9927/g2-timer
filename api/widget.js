@@ -1,3 +1,5 @@
+import { renderWidgetDigits } from '../server/widgetDigits.js';
+
 const MAX_MINUTES = 999;
 const STATES = new Set(['IDLE', 'RUNNING', 'PAUSED', 'DONE']);
 
@@ -18,17 +20,29 @@ function parseTimer(raw) {
   }
 }
 
-export function widgetData(rawTimer, now = Date.now()) {
-  const timer = parseTimer(rawTimer);
+function parseSnapshotToken(raw) {
+  const match = raw?.match(/^v1\.(IDLE|RUNNING|PAUSED|DONE)\.(\d{1,3})\.(\d{1,5})\.(\d{1,14})$/);
+  if (!match) return null;
+  const [, state, minutes, seconds, deadline] = match;
+  const selectedPreset = Number(minutes);
+  const remainingSeconds = Number(seconds);
+  const endTimestamp = Number(deadline);
+  if (selectedPreset < 1 || selectedPreset > MAX_MINUTES || remainingSeconds > selectedPreset * 60) return null;
+  if (state === 'RUNNING' && endTimestamp === 0) return null;
+  return { state, selectedPreset, remainingSeconds, endTimestamp };
+}
+
+export function widgetData(rawTimer, now = Date.now(), rawSnapshot) {
+  const timer = parseSnapshotToken(rawSnapshot) ?? parseTimer(rawTimer);
   if (!timer) {
-    return { time: 'Open G2 Timer', status: 'No timer yet', details: 'Pick a duration in G2 Timer.' };
+    return { time: '--:--', status: 'Open Timer to sync', details: 'Start in the Timer app' };
   }
 
   const duration = timer.selectedPreset * 60;
   const storedSeconds = Number.isFinite(timer.remainingSeconds)
     ? Math.max(0, Math.min(duration, Math.round(timer.remainingSeconds)))
     : duration;
-  const preset = `Preset  /  ${timer.selectedPreset} min`;
+  const preset = `Preset ${timer.selectedPreset} min`;
   if (timer.state === 'IDLE') return { time: formatTime(duration), status: 'Ready', details: preset };
   if (timer.state === 'PAUSED' && storedSeconds > 0) {
     return { time: formatTime(storedSeconds), status: 'Paused', details: preset };
@@ -55,5 +69,6 @@ export default function widgetHandler(req, res) {
     return;
   }
   const params = new URL(req.url, 'http://localhost').searchParams;
-  res.end(JSON.stringify(widgetData(params.get('timer'))));
+  const data = widgetData(params.get('timer'), Date.now(), params.get('snapshot'));
+  res.end(JSON.stringify({ ...data, ...renderWidgetDigits(data.time) }));
 }

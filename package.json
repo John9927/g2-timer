@@ -1,7 +1,7 @@
 {
   "name": "g2-timer",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
@@ -17,7 +17,8 @@
     "qr:vercel": "node scripts/generate-qr-vercel.js"
   },
   "dependencies": {
-    "@evenrealities/even_hub_sdk": "0.0.16"
+    "@evenrealities/even_hub_sdk": "0.0.16",
+    "pngjs": "7.0.0"
   },
   "devDependencies": {
     "@evenrealities/evenhub-cli": "0.3.1",

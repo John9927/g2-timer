@@ -2,7 +2,7 @@
   "package_id": "com.giova.timer",
   "edition": "202601",
   "name": "G2 Timer",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "min_app_version": "2.5.0",
   "min_sdk_version": "0.0.16",
   "tagline": "Countdown timer for Even G2",

@@ -2,6 +2,7 @@ import { withBridgeDeadline } from './bridgeDeadline';
 import { DEFAULT_PRESET_MINUTES, MAX_PRESET_MINUTES, MIN_PRESET_MINUTES, TimerState } from './constants';
 
 export const TIMER_RUNTIME_STORAGE_KEY = 'g2-timer:runtime:v1';
+const DASHBOARD_SNAPSHOT_KEY = 'g2TimerWidgetSnapshot';
 
 export interface TimerRuntimeSnapshot {
   state: TimerState;
@@ -109,32 +110,49 @@ export async function loadTimerRuntimeSnapshot(bridge: TimerStorageBridge | null
   return host;
 }
 
-let pendingHostWrite: { write: (key: string, value: string) => Promise<boolean>; value: string } | null = null;
-let writingHost = false;
+interface HostWrite {
+  write: (key: string, value: string) => Promise<boolean>;
+  runtime: string;
+  dashboard: string;
+}
 
-export async function saveTimerRuntimeSnapshot(
-  snapshot: TimerRuntimeSnapshot,
-  bridge: TimerStorageBridge | null,
-): Promise<void> {
-  const serialized = JSON.stringify(snapshot);
-  writeWindowStorage(serialized);
-  if (!bridge?.setLocalStorage) return;
+let pendingHostWrite: HostWrite | null = null;
+let hostWriter: Promise<boolean> | null = null;
 
-  pendingHostWrite = { write: bridge.setLocalStorage.bind(bridge), value: serialized };
-  if (writingHost) return;
-  writingHost = true;
+async function flushHostWrites(): Promise<boolean> {
+  let dashboardSaved = false;
   try {
     while (pendingHostWrite) {
-      const write = pendingHostWrite;
+      const { write, runtime, dashboard } = pendingHostWrite;
       pendingHostWrite = null;
-      try {
-        const saved = await withBridgeDeadline(write.write(TIMER_RUNTIME_STORAGE_KEY, write.value));
-        if (!saved) console.warn('[Timer] Even Hub storage rejected the timer snapshot');
-      } catch (error) {
-        console.warn('[Timer] Even Hub storage unavailable', error);
+      const [runtimeResult, dashboardResult] = await Promise.allSettled([
+        withBridgeDeadline(write(TIMER_RUNTIME_STORAGE_KEY, runtime)),
+        withBridgeDeadline(write(DASHBOARD_SNAPSHOT_KEY, dashboard)),
+      ]);
+      if (runtimeResult.status !== 'fulfilled' || !runtimeResult.value) {
+        console.warn('[Timer] Even Hub storage did not save the timer snapshot');
       }
+      dashboardSaved = dashboardResult.status === 'fulfilled' && dashboardResult.value;
+      if (!dashboardSaved) console.warn('[Timer] The Dashboard snapshot could not be saved');
     }
+    return dashboardSaved;
   } finally {
-    writingHost = false;
+    hostWriter = null;
   }
+}
+
+export function saveTimerRuntimeSnapshot(
+  snapshot: TimerRuntimeSnapshot,
+  bridge: TimerStorageBridge | null,
+): Promise<boolean> {
+  const runtime = JSON.stringify(snapshot);
+  writeWindowStorage(runtime);
+  if (!bridge?.setLocalStorage) return Promise.resolve(false);
+
+  // Use only URI-safe characters in the value Even Hub sends as a Widget query parameter.
+  const remaining = Math.min(snapshot.remainingSeconds, snapshot.selectedPreset * 60);
+  const dashboard = `v1.${snapshot.state}.${snapshot.selectedPreset}.${remaining}.${snapshot.endTimestamp ?? 0}`;
+  pendingHostWrite = { write: bridge.setLocalStorage.bind(bridge), runtime, dashboard };
+  hostWriter ??= Promise.resolve().then(flushHostWrites);
+  return hostWriter;
 }
