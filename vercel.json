@@ -3,7 +3,7 @@
   "routes": [
     {
       "src": "^/api/widget$",
-      "status": 307,
+      "status": 308,
       "headers": {
         "Location": "https://g2-timer-widget.john9927-g2.workers.dev/api/widget",
         "Cache-Control": "private, max-age=300, must-revalidate"

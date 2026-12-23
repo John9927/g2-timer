@@ -7,8 +7,8 @@ async function query(params, method = 'GET') {
   url.search = new URLSearchParams(params);
   const options = {method, signal: AbortSignal.timeout(15000), redirect: 'manual'};
   let response = await fetch(url, options);
-  if (endpoint.hostname === 'g2-timer.vercel.app' || response.status === 307) {
-    assert.equal(response.status, 307);
+  if (endpoint.hostname === 'g2-timer.vercel.app' || response.status === 308) {
+    assert.equal(response.status, 308);
     const target = new URL(response.headers.get('location'));
     assert.equal(target.origin, 'https://g2-timer-widget.john9927-g2.workers.dev');
     assert.equal(target.pathname, '/api/widget');
@@ -50,3 +50,19 @@ for (const delay of [0,1500,5100]) {
 }
 assert.equal((await query({},'POST')).data.error,'Method not allowed');
 console.log('PASS',endpoint.hostname);
+
+if (endpoint.hostname === 'g2-timer.vercel.app') {
+  // Exercise a client following the redirect automatically, including both
+  // storage fields used by the installed widget.
+  const url = new URL(endpoint);
+  url.search = new URLSearchParams({ snapshot: 'v1.PAUSED.2.39.0', timer });
+  const result = await fetch(url, {
+    headers: { Accept: 'application/json', 'X-EvenHub-Plugin-Version': '2.2.1' },
+    signal: AbortSignal.timeout(15000),
+  });
+  assert.equal(result.redirected, true);
+  assert.equal(new URL(result.url).origin, 'https://g2-timer-widget.john9927-g2.workers.dev');
+  assert.equal(result.status, 200);
+  assert.equal((await result.json()).time, '00:39');
+  console.log('PASS automatic 308 follow');
+}
