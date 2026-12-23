@@ -40,9 +40,12 @@ to check the response contract and countdown boundaries.
 ### Deploy the Dashboard API
 
 Even Hub 2.2.1 keeps calling https://g2-timer.vercel.app/api/widget.
-Vercel forwards this path and its query to the Cloudflare Worker using
-vercel.json. Stable responses can be served by the Vercel CDN. Requests
-that reach Vercel still count toward its CDN quota.
+Vercel returns a temporary 307 redirect to the Cloudflare Worker with
+the original query. Only the client can reuse this redirect for five minutes
+per URL. The live countdown response itself remains no-store. Even Hub may
+ignore redirect caching. Requests reaching Vercel count toward its CDN quota.
+To revert to proxying, restore vercel.json and cloudflare/verify.mjs from
+4b585e2 and redeploy. Keep the Worker available for cached redirects.
 
 After a change to the server or digit artwork, deploy the Worker separately
 with Wrangler from an authenticated account. A Git push alone only updates Vercel.

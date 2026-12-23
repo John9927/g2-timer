@@ -5,7 +5,21 @@ const endpoint = new URL('/api/widget', process.argv[2]);
 async function query(params, method = 'GET') {
   const url = new URL(endpoint);
   url.search = new URLSearchParams(params);
-  const response = await fetch(url, {method, signal: AbortSignal.timeout(15000), redirect: 'error'});
+  const options = {method, signal: AbortSignal.timeout(15000), redirect: 'manual'};
+  let response = await fetch(url, options);
+  if (endpoint.hostname === 'g2-timer.vercel.app' || response.status === 307) {
+    assert.equal(response.status, 307);
+    const target = new URL(response.headers.get('location'));
+    assert.equal(target.origin, 'https://g2-timer-widget.john9927-g2.workers.dev');
+    assert.equal(target.pathname, '/api/widget');
+    assert.deepEqual([...target.searchParams].sort(), [...url.searchParams].sort());
+    const policy = response.headers.get('cache-control') || '';
+    assert.match(policy, /\bprivate\b/);
+    assert.match(policy, /\bmax-age=300\b/);
+    assert.doesNotMatch(policy, /no-store|no-cache/);
+    await response.body?.cancel();
+    response = await fetch(target, options);
+  }
   assert.equal(response.status, method === 'GET' ? 200 : 405);
   assert.match(response.headers.get('content-type'), /application\/json/);
   const body = await response.text();
