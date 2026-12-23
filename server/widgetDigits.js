@@ -22,11 +22,14 @@ export function renderWidgetDigits(time) {
         if (!lit) return;
         const dotX = left + x * COLUMN_WIDTH;
         for (let dy = 0; dy < ROW_HEIGHT; dy++) {
-          for (let dx = 0; dx < COLUMN_WIDTH; dx++) {
-            const pixelX = dotX + dx;
+          // A lit block can straddle two adjacent PNG tiles.
+          for (let pixelX = dotX; pixelX < dotX + COLUMN_WIDTH;) {
             const tile = tiles[Math.floor(pixelX / TILE_SIZE)];
-            const offset = ((top + y * ROW_HEIGHT + dy) * TILE_SIZE + pixelX % TILE_SIZE) * 4;
-            tile.data.fill(255, offset, offset + 4);
+            const xInTile = pixelX % TILE_SIZE;
+            const span = Math.min(TILE_SIZE - xInTile, dotX + COLUMN_WIDTH - pixelX);
+            const offset = ((top + y * ROW_HEIGHT + dy) * TILE_SIZE + xInTile) * 4;
+            tile.data.fill(255, offset, offset + span * 4);
+            pixelX += span;
           }
         }
       });

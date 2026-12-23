@@ -59,6 +59,16 @@ export function widgetData(rawTimer, now = Date.now(), rawSnapshot) {
   return { time: '00:00', status: 'Finished', details: preset };
 }
 
+// Only retain rendered clock faces, never request URLs or timer snapshots.
+const faces = new Map();
+function digitsFor(time) {
+  if (faces.has(time)) return faces.get(time);
+  const digits = renderWidgetDigits(time);
+  if (faces.size >= 128) faces.delete(faces.keys().next().value);
+  faces.set(time, digits);
+  return digits;
+}
+
 export default function widgetHandler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -70,5 +80,11 @@ export default function widgetHandler(req, res) {
   }
   const params = new URL(req.url, 'http://localhost').searchParams;
   const data = widgetData(params.get('timer'), Date.now(), params.get('snapshot'));
-  res.end(JSON.stringify({ ...data, ...renderWidgetDigits(data.time) }));
+  // Snapshot and legacy timer are in the URL. A state change changes the key.
+  // Never reuse a live countdown, even if its deadline URL stays the same.
+  if (['Ready', 'Paused', 'Finished', 'Open Timer to sync'].includes(data.status) &&
+      ['snapshot', 'timer'].every(key => params.getAll(key).length <= 1)) {
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+  }
+  res.end(JSON.stringify({ ...data, ...digitsFor(data.time) }));
 }

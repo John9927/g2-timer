@@ -27,3 +27,12 @@ The countdown saves an absolute deadline and restores its state after the phone 
 Install the build and add **G2 Timer** to the Dashboard in the Even Realities app. Open the timer once and let it save its initial state. If the readout shows **Open Timer to sync**, open **Settings → Dashboard widget → Sync timer to Dashboard**. Once the app confirms the save, return to the Dashboard. Both views show the countdown at its last refresh. Even Hub polls every 60 seconds while the Even Realities app is running and the widget is on the Dashboard. Closing settings can trigger another refresh. Open the Timer plugin for the live countdown and to change the duration, start, pause or reset.
 
 The widget reads the timer snapshot from Even Hub storage and uses the existing Vercel deployment's `/api/widget` endpoint to format it. The endpoint keeps no timer records or accounts. `npm run dev` also serves this route for local tests. The Even Hub Simulator previews the plugin. Use **Widget preview** in the Even Realities app to validate the Card and Expanded views, and use an installed build to check live updates. See [Even Hub Widgets](https://hub.evenrealities.com/docs/build/widgets).
+
+### Widget caching
+
+The Dashboard still refreshes every 60 seconds. Live countdowns use no-store.
+For unchanged ready, paused, finished and setup screens, the same URL can be
+reused for one hour by HTTP clients and one day by the CDN. Both snapshot and
+timer must remain part of the cache key. The server keeps at most 128 rendered
+clock faces per instance, keyed only by display time. Run node --test widget.test.js
+to check the response contract and countdown boundaries.
