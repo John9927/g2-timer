@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import widgetHandler from './api/widget.js';
+import widgetHandler from './server/widget.js';
 
 export default defineConfig({
   base: './',

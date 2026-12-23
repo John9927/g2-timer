@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import handler from './api/widget.js';
+import handler from './server/widget.js';
 import { renderWidgetDigits } from './server/widgetDigits.js';
 
 function get(params, method = 'GET') {

@@ -36,3 +36,25 @@ reused for one hour by HTTP clients and one day by the CDN. Both snapshot and
 timer must remain part of the cache key. The server keeps at most 128 rendered
 clock faces per instance, keyed only by display time. Run node --test widget.test.js
 to check the response contract and countdown boundaries.
+
+### Deploy the Dashboard API
+
+Even Hub 2.2.1 keeps calling https://g2-timer.vercel.app/api/widget.
+Vercel forwards this path and its query to the Cloudflare Worker using
+vercel.json. Stable responses can be served by the Vercel CDN. Requests
+that reach Vercel still count toward its CDN quota.
+
+After a change to the server or digit artwork, deploy the Worker separately
+with Wrangler from an authenticated account. A Git push alone only updates Vercel.
+Run these commands from the repository root with Node 22 and dependencies installed.
+
+```sh
+node --test widget.test.js
+npx wrangler@4 deploy --config cloudflare/wrangler.jsonc
+node cloudflare/verify.mjs https://g2-timer-widget.john9927-g2.workers.dev
+node cloudflare/verify.mjs https://g2-timer.vercel.app
+```
+
+Check the Workers Free daily request counter and CPU errors. If the origin
+becomes unavailable, restore the previous Vercel production deployment
+(d70878c) or revert the migration, then run the public endpoint check again.

@@ -1,4 +1,4 @@
-import { renderWidgetDigits } from '../server/widgetDigits.js';
+import { renderWidgetDigits } from './widgetDigits.js';
 
 const MAX_MINUTES = 999;
 const STATES = new Set(['IDLE', 'RUNNING', 'PAUSED', 'DONE']);
