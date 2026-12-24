@@ -15,7 +15,7 @@ async function query(params, method = 'GET') {
     assert.deepEqual([...target.searchParams].sort(), [...url.searchParams].sort());
     const policy = response.headers.get('cache-control') || '';
     assert.match(policy, /\bprivate\b/);
-    assert.match(policy, /\bmax-age=300\b/);
+    assert.match(policy, /\bmax-age=2592000\b/);
     assert.doesNotMatch(policy, /no-store|no-cache/);
     await response.body?.cancel();
     response = await fetch(target, options);

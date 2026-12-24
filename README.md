@@ -41,7 +41,7 @@ to check the response contract and countdown boundaries.
 
 Even Hub 2.2.1 keeps calling https://g2-timer.vercel.app/api/widget.
 Vercel returns a permanent 308 redirect to the Cloudflare Worker with
-the original query. Only the client can reuse this redirect for five minutes
+the original query. Only the client can reuse this redirect for 30 days
 per URL. The live countdown response itself remains no-store. Even Hub may
 ignore redirect caching. Requests reaching Vercel count toward its CDN quota.
 To restore the 307 response, revert the 308 commit and redeploy. Clients
